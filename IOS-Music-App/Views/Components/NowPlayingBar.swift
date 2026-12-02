@@ -12,85 +12,80 @@ struct NowPlayingBar: View {
 
     @State private var showingQueue = false
 
+    private var isPlaying: Bool {
+        playerState.playbackStatus == .playing
+    }
+
     var body: some View {
         Group {
             if let entry = queue.currentEntry {
-                HStack(spacing: 12) {
-                    Button {
-                        showingQueue = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            if let artwork = entry.artwork {
-                                ArtworkImage(
-                                    artwork,
-                                    width: 48,
-                                    height: 48
-                                )
-                                .clipShape(
-                                    RoundedRectangle(cornerRadius: 8)
-                                )
-                            } else {
-                                Image(systemName: "music.note")
-                                    .frame(width: 48, height: 48)
-                                    .background(.quaternary)
-                                    .clipShape(
-                                        RoundedRectangle(cornerRadius: 8)
-                                    )
-                            }
+                GlassContainer(spacing: Theme.Spacing.s) {
+                    HStack(spacing: Theme.Spacing.m) {
+                        Button {
+                            showingQueue = true
+                        } label: {
+                            HStack(spacing: Theme.Spacing.m) {
+                                artwork(for: entry)
 
-                            VStack(
-                                alignment: .leading,
-                                spacing: 4
-                            ) {
-                                Text(entry.title)
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .lineLimit(1)
-
-                                if let subtitle = entry.subtitle {
-                                    Text(subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.title)
+                                        .font(.subheadline.weight(.semibold))
                                         .lineLimit(1)
+
+                                    if let subtitle = entry.subtitle {
+                                        Text(subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
+
+                                Spacer(minLength: 0)
                             }
-
-                            Spacer(minLength: 0)
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the playback queue")
+
+                        GlassIconButton(
+                            systemName: isPlaying ? "pause.fill" : "play.fill",
+                            label: isPlaying ? "Pause" : "Resume",
+                            size: 40
+                        ) {
+                            Task { await playback.togglePlayback() }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the playback queue")
-
-                    Button {
-                        Task {
-                            await playback.togglePlayback()
-                        }
-                    } label: {
-                        Image(
-                            systemName:
-                                playerState.playbackStatus == .playing
-                                ? "pause.fill"
-                                : "play.fill"
+                    .padding(.leading, 10)
+                    .padding(.trailing, 10)
+                    .padding(.vertical, Theme.Spacing.s)
+                    .glassSurface(
+                        in: RoundedRectangle(
+                            cornerRadius: 30,
+                            style: .continuous
                         )
-                        .font(.title2)
-                        .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        playerState.playbackStatus == .playing
-                            ? "Pause"
-                            : "Resume"
                     )
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.regularMaterial)
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.bottom, Theme.Spacing.s)
             }
         }
         .sheet(isPresented: $showingQueue) {
             PlaybackQueueView()
                 .environmentObject(playback)
+        }
+    }
+
+    @ViewBuilder
+    private func artwork(for entry: MusicPlayer.Queue.Entry) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        if let artwork = entry.artwork {
+            ArtworkImage(artwork, width: 44, height: 44)
+                .clipShape(shape)
+        } else {
+            Image(systemName: "music.note")
+                .frame(width: 44, height: 44)
+                .background(.thinMaterial, in: shape)
         }
     }
 }

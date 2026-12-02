@@ -22,22 +22,16 @@ struct PlaylistDetailView: View {
         let tracks = node.sortedTracks
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Button("Preview Queue") {
-                    previewQueue()
-                }
-                .buttonStyle(.bordered)
-
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.s + 2) {
                 playbackSection
-                    .padding(.bottom, 12)
+                    .padding(.bottom, Theme.Spacing.s)
 
                 if node.isSyncable {
                     syncStatus
                 }
 
                 if !children.isEmpty {
-                    Text("Playlists")
-                        .font(.headline)
+                    sectionTitle("Playlists")
 
                     ForEach(children) { child in
                         childRow(child)
@@ -45,9 +39,8 @@ struct PlaylistDetailView: View {
                 }
 
                 if !tracks.isEmpty {
-                    Text("Songs")
-                        .font(.headline)
-                        .padding(.top, 12)
+                    sectionTitle("Songs")
+                        .padding(.top, Theme.Spacing.s)
 
                     ForEach(
                         Array(tracks.enumerated()),
@@ -60,10 +53,22 @@ struct PlaylistDetailView: View {
                         )
                     }
                 }
+
+                if children.isEmpty && tracks.isEmpty {
+                    ContentUnavailableView(
+                        "Empty Playlist",
+                        systemImage: "music.note",
+                        description: Text("Add songs or create a nested playlist from the menu.")
+                    )
+                    .padding(.top, Theme.Spacing.l)
+                }
             }
-            .padding()
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.bottom, Theme.Spacing.l)
         }
+        .background { AppBackground() }
         .navigationTitle(node.name)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -96,6 +101,14 @@ struct PlaylistDetailView: View {
                         }
                         .disabled(isSyncing)
                     }
+
+                    Divider()
+
+                    Button {
+                        previewQueue()
+                    } label: {
+                        Label("Preview Queue (Debug)", systemImage: "list.number")
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -123,12 +136,21 @@ struct PlaylistDetailView: View {
         }
     }
 
+    // MARK: - Section title
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.title3.weight(.semibold))
+            .padding(.leading, Theme.Spacing.xs)
+    }
+
     // MARK: - Sync
 
     private var syncStatus: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.s) {
             if isSyncing {
                 ProgressView()
+                    .controlSize(.small)
                 Text("Syncing…")
             } else if let date = node.lastSyncedAt {
                 Image(systemName: "checkmark.icloud")
@@ -140,6 +162,7 @@ struct PlaylistDetailView: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        .padding(.leading, Theme.Spacing.xs)
     }
 
     private func syncWithAppleMusic() async {
@@ -168,51 +191,46 @@ struct PlaylistDetailView: View {
     // MARK: - Playback
 
     private var playbackSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Playback")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            GlassContainer(spacing: Theme.Spacing.s) {
+                HStack(spacing: Theme.Spacing.s) {
+                    Button {
+                        let traversal = selectedTraversal
 
-            Button {
-                let traversal = selectedTraversal
-
-                Task {
-                    await playback.play(
-                        node: node,
-                        traversal: traversal
-                    )
-                }
-            } label: {
-                Label(
-                    "Play This Playlist",
-                    systemImage: "play.fill"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(playback.isLoading)
-
-            HStack {
-                Button {
-                    playback.pause()
-                } label: {
-                    Label("Pause", systemImage: "pause.fill")
-                }
-
-                Spacer()
-
-                Button {
-                    Task {
-                        await playback.resume()
+                        Task {
+                            await playback.play(
+                                node: node,
+                                traversal: traversal
+                            )
+                        }
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
                     }
-                } label: {
-                    Label("Resume", systemImage: "play.fill")
+                    .adaptiveGlassButton(prominent: true)
+
+                    GlassIconButton(
+                        systemName: "pause.fill",
+                        label: "Pause"
+                    ) {
+                        playback.pause()
+                    }
+
+                    GlassIconButton(
+                        systemName: "playpause.fill",
+                        label: "Resume"
+                    ) {
+                        Task { await playback.resume() }
+                    }
                 }
             }
-            .buttonStyle(.bordered)
             .disabled(playback.isLoading)
 
             if playback.isLoading {
                 ProgressView("Preparing Playback…")
+                    .font(.caption)
             }
 
             if let errorMessage = playback.errorMessage {
@@ -238,26 +256,7 @@ struct PlaylistDetailView: View {
         NavigationLink {
             PlaylistDetailView(node: child)
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "folder.fill")
-                    .foregroundStyle(.tint)
-
-                Text(child.name)
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color.secondary.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .contentShape(Rectangle())
+            GlassFolderRow(title: child.name)
         }
         .buttonStyle(.plain)
         .playlistDragAndDrop(for: child)

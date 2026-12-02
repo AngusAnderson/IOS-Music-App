@@ -38,6 +38,7 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.inline)
+                    .labelsHidden()
                 } header: {
                     Text("Playback Order")
                 } footer: {
@@ -47,6 +48,7 @@ struct SettingsView: View {
                         + "The current queue is not changed."
                     )
                 }
+                .listRowBackground(rowBackground)
 
                 Section {
                     Button {
@@ -78,7 +80,10 @@ struct SettingsView: View {
                 } footer: {
                     Text(syncFooter)
                 }
+                .listRowBackground(rowBackground)
             }
+            .scrollContentBackground(.hidden)
+            .background { AppBackground() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -100,6 +105,10 @@ struct SettingsView: View {
                 Text(syncMessage ?? "")
             }
         }
+    }
+
+    private var rowBackground: some View {
+        Rectangle().fill(.thinMaterial)
     }
 
     private var syncFooter: String {

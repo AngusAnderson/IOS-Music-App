@@ -15,56 +15,40 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(rootNodes) { node in
-                        NavigationLink {
-                            PlaylistDetailView(node: node)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "folder.fill")
-                                    .foregroundStyle(.tint)
-
-                                Text(node.name)
-                                    .foregroundStyle(.primary)
-
-                                Spacer()
-
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+            Group {
+                if rootNodes.isEmpty {
+                    emptyState
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: Theme.Spacing.s + 2) {
+                            ForEach(rootNodes) { node in
+                                NavigationLink {
+                                    PlaylistDetailView(node: node)
+                                } label: {
+                                    GlassFolderRow(title: node.name)
+                                }
+                                .buttonStyle(.plain)
+                                .playlistDragAndDrop(for: node)
+                                .playlistActions(for: node)
                             }
-                            .padding()
-                            .frame(
-                                maxWidth: .infinity,
-                                alignment: .leading
-                            )
-                            .background(
-                                Color.secondary.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 12)
-                            )
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .playlistDragAndDrop(for: node)
-                        .playlistActions(for: node)
+                        .padding(.horizontal, Theme.Spacing.m)
+                        .padding(.top, Theme.Spacing.s)
+                        .padding(.bottom, Theme.Spacing.l)
                     }
                 }
-                .padding()
             }
+            .background { AppBackground() }
             .navigationTitle("Your library")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         showingSettings = true
                     } label: {
-                        Label(
-                            "Settings",
-                            systemImage: "gearshape"
-                        )
+                        Label("Settings", systemImage: "gearshape")
                     }
                 }
-                
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingImportSheet = true
@@ -85,6 +69,19 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showingImportSheet) {
             ImportPlaylistsSheet()
+        }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No Playlists Yet", systemImage: "music.note.list")
+        } description: {
+            Text("Import your Apple Music playlists to get started.")
+        } actions: {
+            Button("Import Playlists") {
+                showingImportSheet = true
+            }
+            .adaptiveGlassButton(prominent: true)
         }
     }
 }
