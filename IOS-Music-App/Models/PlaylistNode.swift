@@ -9,21 +9,22 @@ final class PlaylistNode {
     var sortIndex: Int
     var createdAt: Date
     var appleMusicPlaylistID: String? = nil
-    
+    var lastSyncedAt: Date? = nil
+
     var parent: PlaylistNode?
-    
+
     @Relationship(
         deleteRule: .nullify,
         inverse: \PlaylistNode.parent
     )
     var children: [PlaylistNode] = []
-    
+
     @Relationship(
         deleteRule: .cascade,
         inverse: \PlaylistTrack.playlist
     )
     var tracks: [PlaylistTrack] = []
-    
+
     init(
         name: String,
         sortIndex: Int = 0
@@ -33,18 +34,20 @@ final class PlaylistNode {
         self.sortIndex = sortIndex
         self.createdAt = .now
     }
-    
+
     var sortedChildren: [PlaylistNode] {
-        children.sorted { $0.sortIndex < $1.sortIndex}
+        children.sorted { $0.sortIndex < $1.sortIndex }
     }
-    
+
     var sortedTracks: [PlaylistTrack] {
         tracks.sorted { $0.sortIndex < $1.sortIndex }
     }
-    
+
     var isRoot: Bool {
         parent == nil
     }
-    
-    
+
+    var isSyncable: Bool {
+        appleMusicPlaylistID != nil
+    }
 }

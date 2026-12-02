@@ -1,11 +1,16 @@
 import SwiftUI
+import SwiftData
 
 struct PlaylistDetailView: View {
     let node: PlaylistNode
 
+    @Environment(\.modelContext) private var modelContext
+
     @State private var showPlaylistEditorSheet = false
     @State private var showingRenameSheet = false
     @State private var showingAddSongsSheet = false
+    @State private var isSyncing = false
+    @State private var syncMessage: String?
 
     @EnvironmentObject private var playback: PlaybackService
 
@@ -25,6 +30,10 @@ struct PlaylistDetailView: View {
 
                 playbackSection
                     .padding(.bottom, 12)
+
+                if node.isSyncable {
+                    syncStatus
+                }
 
                 if !children.isEmpty {
                     Text("Playlists")
@@ -75,6 +84,18 @@ struct PlaylistDetailView: View {
                     } label: {
                         Label("Add Songs", systemImage: "music.note")
                     }
+
+                    if node.isSyncable {
+                        Button {
+                            Task { await syncWithAppleMusic() }
+                        } label: {
+                            Label(
+                                "Sync with Apple Music",
+                                systemImage: "arrow.triangle.2.circlepath"
+                            )
+                        }
+                        .disabled(isSyncing)
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -88,6 +109,59 @@ struct PlaylistDetailView: View {
         }
         .sheet(isPresented: $showingAddSongsSheet) {
             AddSongsSheet(playlist: node)
+        }
+        .alert(
+            "Apple Music Sync",
+            isPresented: Binding(
+                get: { syncMessage != nil },
+                set: { if !$0 { syncMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { syncMessage = nil }
+        } message: {
+            Text(syncMessage ?? "")
+        }
+    }
+
+    // MARK: - Sync
+
+    private var syncStatus: some View {
+        HStack(spacing: 8) {
+            if isSyncing {
+                ProgressView()
+                Text("Syncing…")
+            } else if let date = node.lastSyncedAt {
+                Image(systemName: "checkmark.icloud")
+                Text("Synced \(date.formatted(.relative(presentation: .named)))")
+            } else {
+                Image(systemName: "icloud")
+                Text("Not synced yet")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func syncWithAppleMusic() async {
+        guard !isSyncing else { return }
+
+        isSyncing = true
+        defer { isSyncing = false }
+
+        do {
+            let result = try await PlaylistImportService().sync(
+                node,
+                in: modelContext
+            )
+
+            if result.hasChanges {
+                syncMessage = "Added \(result.added), removed \(result.removed), "
+                    + "updated \(result.updated). \(result.total) songs total."
+            } else {
+                syncMessage = "Already up to date."
+            }
+        } catch {
+            syncMessage = error.localizedDescription
         }
     }
 
