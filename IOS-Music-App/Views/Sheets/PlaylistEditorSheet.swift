@@ -56,21 +56,26 @@ struct PlaylistEditorSheet: View {
                             save()
                         }
                 }
+                .glassRows()
 
                 Section("Location") {
                     Label(
                         parent?.name ?? "Your Library",
-                        systemImage: "music.note.list"
+                        systemImage: "folder.fill"
                     )
+                    .foregroundStyle(.primary)
                 }
+                .glassRows()
 
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
                             .foregroundStyle(.red)
                     }
+                    .glassRows()
                 }
             }
+            .glassListBackground()
             .navigationTitle(
                 isRenaming ? "Rename Playlist" : "New Playlist"
             )
@@ -90,6 +95,8 @@ struct PlaylistEditorSheet: View {
                 }
             }
         }
+        .glassSheet()
+        .presentationDetents([.medium, .large])
     }
 
     private func save() {

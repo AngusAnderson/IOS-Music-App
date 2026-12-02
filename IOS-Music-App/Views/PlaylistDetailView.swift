@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import MusicKit
 
 struct PlaylistDetailView: View {
     let node: PlaylistNode
@@ -14,30 +15,39 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var playback: PlaybackService
 
+    @ObservedObject private var queue =
+        ApplicationMusicPlayer.shared.queue
+
+    @ObservedObject private var playerState =
+        ApplicationMusicPlayer.shared.state
+
     @AppStorage(PlaybackTraversal.storageKey)
     private var selectedTraversal: PlaybackTraversal = .depthFirst
+
+    private var isActivePlaylist: Bool {
+        playback.activePlaylistName == node.name
+            && queue.currentEntry != nil
+    }
+
+    private var isPlaying: Bool {
+        playerState.playbackStatus == .playing
+    }
 
     var body: some View {
         let children = node.sortedChildren
         let tracks = node.sortedTracks
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Button("Preview Queue") {
-                    previewQueue()
-                }
-                .buttonStyle(.bordered)
-
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.s + 2) {
                 playbackSection
-                    .padding(.bottom, 12)
+                    .padding(.bottom, Theme.Spacing.s)
 
                 if node.isSyncable {
                     syncStatus
                 }
 
                 if !children.isEmpty {
-                    Text("Playlists")
-                        .font(.headline)
+                    sectionTitle("Playlists")
 
                     ForEach(children) { child in
                         childRow(child)
@@ -45,9 +55,8 @@ struct PlaylistDetailView: View {
                 }
 
                 if !tracks.isEmpty {
-                    Text("Songs")
-                        .font(.headline)
-                        .padding(.top, 12)
+                    sectionTitle("Songs")
+                        .padding(.top, Theme.Spacing.s)
 
                     ForEach(
                         Array(tracks.enumerated()),
@@ -56,14 +65,34 @@ struct PlaylistDetailView: View {
                         TrackListRow(
                             track: track,
                             canMoveUp: index > 0,
-                            canMoveDown: index < tracks.count - 1
+                            canMoveDown: index < tracks.count - 1,
+                            onPlay: {
+                                play(startingAt: track)
+                            }
                         )
                     }
                 }
+
+                if children.isEmpty && tracks.isEmpty {
+                    ContentUnavailableView(
+                        "Empty Playlist",
+                        systemImage: "music.note",
+                        description: Text("Add songs or create a nested playlist from the menu.")
+                    )
+                    .padding(.top, Theme.Spacing.l)
+                }
             }
-            .padding()
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.bottom, Theme.Spacing.l)
         }
+        .background { AppBackground() }
         .navigationTitle(node.name)
+        .navigationBarTitleDisplayMode(.large)
+        .task {
+            if let playlistID = node.appleMusicPlaylistID {
+                await ArtworkCache.shared.warm(playlistID: playlistID)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -96,6 +125,14 @@ struct PlaylistDetailView: View {
                         }
                         .disabled(isSyncing)
                     }
+
+                    Divider()
+
+                    Button {
+                        previewQueue()
+                    } label: {
+                        Label("Preview Queue (Debug)", systemImage: "list.number")
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -123,12 +160,21 @@ struct PlaylistDetailView: View {
         }
     }
 
+    // MARK: - Section title
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.title3.weight(.semibold))
+            .padding(.leading, Theme.Spacing.xs)
+    }
+
     // MARK: - Sync
 
     private var syncStatus: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.s) {
             if isSyncing {
                 ProgressView()
+                    .controlSize(.small)
                 Text("Syncing…")
             } else if let date = node.lastSyncedAt {
                 Image(systemName: "checkmark.icloud")
@@ -140,6 +186,7 @@ struct PlaylistDetailView: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        .padding(.leading, Theme.Spacing.xs)
     }
 
     private func syncWithAppleMusic() async {
@@ -153,6 +200,14 @@ struct PlaylistDetailView: View {
                 node,
                 in: modelContext
             )
+
+            if let id = node.appleMusicPlaylistID {
+                ArtworkCache.shared.invalidate(playlistID: id)
+
+                Task {
+                    await ArtworkCache.shared.warm(playlistID: id)
+                }
+            }
 
             if result.hasChanges {
                 syncMessage = "Added \(result.added), removed \(result.removed), "
@@ -168,52 +223,29 @@ struct PlaylistDetailView: View {
     // MARK: - Playback
 
     private var playbackSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Playback")
-                .font(.headline)
-
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Button {
-                let traversal = selectedTraversal
-
-                Task {
-                    await playback.play(
-                        node: node,
-                        traversal: traversal
-                    )
+                if isActivePlaylist {
+                    Task { await playback.togglePlayback() }
+                } else {
+                    play(startingAt: nil)
                 }
             } label: {
                 Label(
-                    "Play This Playlist",
-                    systemImage: "play.fill"
+                    primaryTitle,
+                    systemImage: primaryIcon
                 )
+                .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
+                .frame(height: 44)
             }
-            .buttonStyle(.borderedProminent)
+            .adaptiveGlassButton(prominent: true)
             .disabled(playback.isLoading)
 
-            HStack {
-                Button {
-                    playback.pause()
-                } label: {
-                    Label("Pause", systemImage: "pause.fill")
-                }
-
-                Spacer()
-
-                Button {
-                    Task {
-                        await playback.resume()
-                    }
-                } label: {
-                    Label("Resume", systemImage: "play.fill")
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(playback.isLoading)
-
-            if playback.isLoading {
-                ProgressView("Preparing Playback…")
-            }
+//            if playback.isLoading {
+//                ProgressView("Preparing Playback…")
+//                    .font(.caption)
+//            }
 
             if let errorMessage = playback.errorMessage {
                 Text(errorMessage)
@@ -232,32 +264,35 @@ struct PlaylistDetailView: View {
         }
     }
 
+    private var primaryTitle: String {
+        guard isActivePlaylist else { return "Play" }
+        return isPlaying ? "Pause" : "Resume"
+    }
+
+    private var primaryIcon: String {
+        guard isActivePlaylist, isPlaying else { return "play.fill" }
+        return "pause.fill"
+    }
+
+    private func play(startingAt track: PlaylistTrack?) {
+        let traversal = selectedTraversal
+
+        Task {
+            await playback.play(
+                node: node,
+                traversal: traversal,
+                startingAt: track
+            )
+        }
+    }
+
     // MARK: - Child playlist row
 
     private func childRow(_ child: PlaylistNode) -> some View {
         NavigationLink {
             PlaylistDetailView(node: child)
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "folder.fill")
-                    .foregroundStyle(.tint)
-
-                Text(child.name)
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color.secondary.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .contentShape(Rectangle())
+            GlassFolderRow(title: child.name)
         }
         .buttonStyle(.plain)
         .playlistDragAndDrop(for: child)

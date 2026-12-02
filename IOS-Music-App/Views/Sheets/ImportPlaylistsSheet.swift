@@ -26,40 +26,55 @@ struct ImportPlaylistsSheet: View {
             List {
                 Section {
                     Text(
-                        "Import a local snapshot of an Apple Music playlist. "
+                        "Import an Apple Music playlist into your library. "
+                        + "Use Sync to keep it up to date. "
                         + "Your original playlist will not be changed."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
                 }
 
                 if isLoading {
                     Section {
-                        ProgressView("Loading playlists…")
-                    }
-                } else if playlists.isEmpty {
-                    Section {
-                        Text("No library playlists found.")
-                            .foregroundStyle(.secondary)
-
-                        Button("Reload") {
-                            Task {
-                                await loadPlaylists()
-                            }
+                        HStack {
+                            Spacer()
+                            ProgressView("Loading playlists…")
+                            Spacer()
                         }
                     }
+                    .glassRows()
+                } else if playlists.isEmpty {
+                    Section {
+                        ContentUnavailableView {
+                            Label(
+                                "No Playlists Found",
+                                systemImage: "music.note.list"
+                            )
+                        } description: {
+                            Text("No library playlists were found.")
+                        } actions: {
+                            Button("Reload") {
+                                Task { await loadPlaylists() }
+                            }
+                            .adaptiveGlassButton()
+                        }
+                    }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section("Apple Music Playlists") {
                         ForEach(playlists) { playlist in
                             playlistRow(playlist)
                         }
                     }
+                    .glassRows()
                 }
 
                 if let importMessage {
                     Section("Last Import") {
                         Text(importMessage)
                     }
+                    .glassRows()
                 }
 
                 if let errorMessage {
@@ -67,8 +82,10 @@ struct ImportPlaylistsSheet: View {
                         Text(errorMessage)
                             .foregroundStyle(.red)
                     }
+                    .glassRows()
                 }
             }
+            .glassListBackground()
             .navigationTitle("Import Playlists")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,6 +101,7 @@ struct ImportPlaylistsSheet: View {
                 await loadPlaylists()
             }
         }
+        .glassSheet()
     }
 
     private func playlistRow(_ playlist: Playlist) -> some View {
@@ -91,11 +109,12 @@ struct ImportPlaylistsSheet: View {
             playlist.id.rawValue
         )
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "music.note.list")
-                .foregroundStyle(.tint)
+                .foregroundStyle(Theme.accent)
 
             Text(playlist.name)
+                .lineLimit(1)
 
             Spacer()
 
@@ -111,7 +130,8 @@ struct ImportPlaylistsSheet: View {
                         await importPlaylist(playlist)
                     }
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .glassCapsuleButton(tint: Theme.accent.opacity(0.4))
                 .disabled(importingID != nil)
             }
         }

@@ -66,6 +66,7 @@ struct MovePlaylistSheet: View {
                         }
                     }
                 }
+                .glassRows()
 
                 Section("Folders in \(locationTitle)") {
                     if visibleFolders.isEmpty {
@@ -76,17 +77,18 @@ struct MovePlaylistSheet: View {
                             Button {
                                 currentFolder = folder
                             } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "folder")
-                                        .foregroundStyle(.tint)
+                                HStack(spacing: Theme.Spacing.m) {
+                                    Image(systemName: "folder.fill")
+                                        .foregroundStyle(Theme.accent)
 
                                     Text(folder.name)
                                         .foregroundStyle(.primary)
+                                        .lineLimit(1)
 
                                     Spacer()
 
                                     Image(systemName: "chevron.right")
-                                        .font(.caption)
+                                        .font(.caption.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                 }
                                 .contentShape(Rectangle())
@@ -95,6 +97,7 @@ struct MovePlaylistSheet: View {
                         }
                     }
                 }
+                .glassRows()
 
                 Section {
                     if canMoveHere {
@@ -107,7 +110,9 @@ struct MovePlaylistSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
+            .glassListBackground()
             .navigationTitle("Move Playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -142,6 +147,7 @@ struct MovePlaylistSheet: View {
                 Text(errorMessage ?? "")
             }
         }
+        .glassSheet()
     }
 
     private var locationPath: String {

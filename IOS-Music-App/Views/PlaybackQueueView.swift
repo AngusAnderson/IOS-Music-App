@@ -26,20 +26,22 @@ struct PlaybackQueueView: View {
         return Array(entries.dropFirst(currentIndex + 1))
     }
 
+    private var isPlaying: Bool {
+        playerState.playbackStatus == .playing
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if let currentEntry = queue.currentEntry {
-                    Section("Now Playing") {
-                        queueRow(
-                            currentEntry,
-                            isCurrent: true
-                        )
-
+                    Section {
+                        queueRow(currentEntry, isCurrent: true)
                         playbackControls
+                    } header: {
+                        Text("Now Playing")
                     }
 
-                    Section("Up Next") {
+                    Section {
                         if upcomingEntries.isEmpty {
                             Text("No more songs in the queue.")
                                 .foregroundStyle(.secondary)
@@ -48,6 +50,8 @@ struct PlaybackQueueView: View {
                                 queueRow(entry)
                             }
                         }
+                    } header: {
+                        Text("Up Next")
                     }
                 } else {
                     Section {
@@ -79,6 +83,9 @@ struct PlaybackQueueView: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .listRowSeparator(.hidden)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Playback Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -89,63 +96,44 @@ struct PlaybackQueueView: View {
                 }
             }
         }
+        .glassSheet()
     }
 
     // MARK: - Playback controls
 
     private var playbackControls: some View {
-        HStack {
-            Spacer()
+        GlassContainer(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.l) {
+                Spacer()
 
-            Button {
-                Task {
-                    await playback.skipToPrevious()
+                GlassIconButton(
+                    systemName: "backward.end.fill",
+                    label: "Previous track"
+                ) {
+                    Task { await playback.skipToPrevious() }
                 }
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Previous track")
 
-            Spacer()
-
-            Button {
-                Task {
-                    await playback.togglePlayback()
+                GlassIconButton(
+                    systemName: isPlaying ? "pause.fill" : "play.fill",
+                    label: isPlaying ? "Pause" : "Resume",
+                    size: 64
+                ) {
+                    Task { await playback.togglePlayback() }
                 }
-            } label: {
-                Image(
-                    systemName: playerState.playbackStatus == .playing
-                        ? "pause.circle.fill"
-                        : "play.circle.fill"
-                )
-                .font(.system(size: 48))
-                .frame(width: 60, height: 60)
-            }
-            .accessibilityLabel(
-                playerState.playbackStatus == .playing
-                    ? "Pause"
-                    : "Resume"
-            )
 
-            Spacer()
-
-            Button {
-                Task {
-                    await playback.skipToNext()
+                GlassIconButton(
+                    systemName: "forward.end.fill",
+                    label: "Next track"
+                ) {
+                    Task { await playback.skipToNext() }
                 }
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Next track")
 
-            Spacer()
+                Spacer()
+            }
         }
-        .buttonStyle(.borderless)
         .disabled(playback.isLoading)
+        .listRowBackground(Color.clear)
+        .padding(.vertical, Theme.Spacing.s)
     }
 
     // MARK: - Queue entry row
@@ -154,24 +142,8 @@ struct PlaybackQueueView: View {
         _ entry: MusicPlayer.Queue.Entry,
         isCurrent: Bool = false
     ) -> some View {
-        HStack(spacing: 12) {
-            if let artwork = entry.artwork {
-                ArtworkImage(
-                    artwork,
-                    width: 52,
-                    height: 52
-                )
-                .clipShape(
-                    RoundedRectangle(cornerRadius: 8)
-                )
-            } else {
-                Image(systemName: "music.note")
-                    .frame(width: 52, height: 52)
-                    .background(.quaternary)
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: 8)
-                    )
-            }
+        HStack(spacing: Theme.Spacing.m) {
+            artwork(for: entry)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title)
@@ -191,10 +163,25 @@ struct PlaybackQueueView: View {
 
             if isCurrent {
                 Image(systemName: "speaker.wave.2.fill")
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(Theme.accent)
                     .accessibilityLabel("Current track")
             }
         }
         .padding(.vertical, 4)
+        .listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder
+    private func artwork(for entry: MusicPlayer.Queue.Entry) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        if let artwork = entry.artwork {
+            ArtworkImage(artwork, width: 52, height: 52)
+                .clipShape(shape)
+        } else {
+            Image(systemName: "music.note")
+                .frame(width: 52, height: 52)
+                .background(.thinMaterial, in: shape)
+        }
     }
 }

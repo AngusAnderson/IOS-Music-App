@@ -7,6 +7,9 @@ struct SettingsView: View {
 
     @AppStorage(PlaybackTraversal.storageKey)
     private var selectedTraversal: PlaybackTraversal = .depthFirst
+    
+    @AppStorage(AppSettings.dynamicBackgroundKey)
+    private var dynamicBackground = true
 
     @Query(
         filter: #Predicate<PlaylistNode> { $0.appleMusicPlaylistID != nil }
@@ -38,6 +41,7 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.inline)
+                    .labelsHidden()
                 } header: {
                     Text("Playback Order")
                 } footer: {
@@ -47,6 +51,19 @@ struct SettingsView: View {
                         + "The current queue is not changed."
                     )
                 }
+                .listRowBackground(rowBackground)
+                
+                Section {
+                    Toggle(
+                        "Match Album Colours",
+                        isOn: $dynamicBackground
+                    )
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("Tints the app background with colours from the song that's playing.")
+                }
+                .glassRows()
 
                 Section {
                     Button {
@@ -78,7 +95,9 @@ struct SettingsView: View {
                 } footer: {
                     Text(syncFooter)
                 }
+                .listRowBackground(rowBackground)
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -100,6 +119,11 @@ struct SettingsView: View {
                 Text(syncMessage ?? "")
             }
         }
+        .glassSheet()
+    }
+
+    private var rowBackground: some View {
+        Rectangle().fill(.thinMaterial)
     }
 
     private var syncFooter: String {
