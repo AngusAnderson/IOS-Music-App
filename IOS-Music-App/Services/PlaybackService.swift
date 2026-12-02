@@ -7,11 +7,15 @@ final class PlaybackService: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var skippedTrackCount = 0
     @Published private(set) var activePlaylistName: String?
-    
+
     @Published var errorMessage: String?
-    
+
+    private var canPlayCatalogCached = false
+
     let player = ApplicationMusicPlayer.shared
-    
+
+    // MARK: - Play
+
     func play(
         node: PlaylistNode,
         traversal: PlaybackTraversal = .depthFirst,
@@ -31,121 +35,95 @@ final class PlaybackService: ObservableObject {
 
         do {
             try await checkPlaybackAccess()
+            print("[Play] access ok")
 
-            let tracks = PlaylistTreeService.collectTracks(
+            let allTracks = PlaylistTreeService.collectTracks(
                 from: node,
                 traversal: traversal
             )
 
-            guard !tracks.isEmpty else {
+            guard !allTracks.isEmpty else {
                 throw PlaybackError.emptyPlaylist
             }
 
-            var catalogIDs: [MusicItemID] = []
-            var libraryIDs: [MusicItemID] = []
-
-            for track in tracks {
-                guard
-                    let rawID = track.musicItemID,
-                    !rawID.isEmpty
-                else {
-                    continue
-                }
-
-                let id = MusicItemID(rawID)
-
-                switch track.source {
-                case .catalog:
-                    catalogIDs.append(id)
-
-                case .library:
-                    libraryIDs.append(id)
-
-                case .sample:
-                    break
-                }
+            let tracks = allTracks.filter { track in
+                track.source != .sample
+                    && !(track.musicItemID ?? "").isEmpty
             }
 
-            guard !catalogIDs.isEmpty || !libraryIDs.isEmpty else {
+            guard !tracks.isEmpty else {
                 throw PlaybackError.noSupportedTracks
             }
 
-            let catalogSongs = try await fetchSongsByID(catalogIDs)
-            let librarySongs = try await resolveLibrarySongs(
-                for: tracks,
-                ids: libraryIDs
-            )
+            print("[Play] tracks:", tracks.count)
+
+            let songMap = try await resolveSongMap(for: tracks)
 
             let resolved: [(track: PlaylistTrack, song: Song)] = tracks.compactMap { track in
-                guard let rawID = track.musicItemID else {
+                guard
+                    let id = track.musicItemID,
+                    let song = songMap[id]
+                else {
                     return nil
                 }
 
-                let id = MusicItemID(rawID)
-
-                switch track.source {
-                case .catalog:
-                    guard let song = catalogSongs[id] else { return nil }
-                    return (track, song)
-
-                case .library:
-                    guard let song = librarySongs[id] else { return nil }
-                    return (track, song)
-
-                case .sample:
-                    return nil
-                }
+                return (track, song)
             }
 
-            skippedTrackCount = tracks.count - resolved.count
+            print("[Play] resolved:", resolved.count, "of", tracks.count)
+
+            skippedTrackCount = allTracks.count - resolved.count
 
             guard !resolved.isEmpty else {
                 throw PlaybackError.noResolvedSongs
             }
-
-            let orderedSongs = resolved.map(\.song)
 
             let startSong = startTrack.flatMap { start in
                 resolved.first { $0.track.id == start.id }?.song
             }
 
             player.queue = ApplicationMusicPlayer.Queue(
-                for: orderedSongs,
+                for: resolved.map(\.song),
                 startingAt: startSong
             )
 
             player.state.shuffleMode = .off
             player.state.repeatMode = .none
 
-            try await player.play()
-
             activePlaylistName = node.name
+
+            print("[Play] starting")
+            try await player.play()
+            print("[Play] playing, status:", player.state.playbackStatus)
         } catch {
+            print("[Play] failed:", error)
             errorMessage = error.localizedDescription
         }
     }
-    
+
+    // MARK: - Transport
+
     func pause() {
         player.pause()
     }
-    
+
     func resume() async {
         guard !isLoading else { return }
-        
+
         errorMessage = nil
-        
+
         guard !player.queue.entries.isEmpty else {
             errorMessage = "Choose a playlist to play first."
             return
         }
-        
+
         do {
             try await player.play()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
-    
+
     func togglePlayback() async {
         if player.state.playbackStatus == .playing {
             pause()
@@ -153,38 +131,163 @@ final class PlaybackService: ObservableObject {
             await resume()
         }
     }
-    
+
+    func skipToNext() async {
+        guard !isLoading else {
+            return
+        }
+
+        errorMessage = nil
+
+        do {
+            try await player.skipToNextEntry()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func skipToPrevious() async {
+        guard !isLoading else {
+            return
+        }
+
+        errorMessage = nil
+
+        do {
+            try await player.skipToPreviousEntry()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Access
+
     private func checkPlaybackAccess() async throws {
         let status: MusicAuthorization.Status
-        
+
         if MusicAuthorization.currentStatus == .notDetermined {
             status = await MusicAuthorization.request()
         } else {
             status = MusicAuthorization.currentStatus
         }
-        
+
         guard status == .authorized else {
             throw PlaybackError.permissionRequired
         }
-        
+
+        if canPlayCatalogCached {
+            return
+        }
+
         let subscription = try await MusicSubscription.current
-        
+
         guard subscription.canPlayCatalogContent else {
             throw PlaybackError.subscriptionRequired
         }
+
+        canPlayCatalogCached = true
     }
-    
-    private func fetchSongsByID(_ ids: [MusicItemID]) async throws -> [MusicItemID: Song] {
+
+    // MARK: - Resolving songs
+
+    /// Looks songs up in memory first, then the network. Keyed by saved music item ID.
+    private func resolveSongMap(
+        for tracks: [PlaylistTrack]
+    ) async throws -> [String: Song] {
+        let cache = ArtworkCache.shared
+
+        var found: [String: Song] = [:]
+        var missingCatalog: [MusicItemID] = []
+        var missingLibrary: [PlaylistTrack] = []
+
+        for track in tracks {
+            guard let raw = track.musicItemID else { continue }
+
+            if let song = cache.song(for: raw) {
+                found[raw] = song
+                continue
+            }
+
+            switch track.source {
+            case .catalog:
+                missingCatalog.append(MusicItemID(raw))
+            case .library:
+                missingLibrary.append(track)
+            case .sample:
+                break
+            }
+        }
+
+        print(
+            "[Play] cache hits:", found.count,
+            "missing catalog:", missingCatalog.count,
+            "missing library:", missingLibrary.count
+        )
+
+        if !missingCatalog.isEmpty {
+            let fetched = try await fetchSongsByID(missingCatalog)
+            cache.remember(Array(fetched.values))
+
+            for (id, song) in fetched {
+                found[id.rawValue] = song
+            }
+        }
+
+        if !missingLibrary.isEmpty {
+            let playlistIDs = Set(
+                missingLibrary.compactMap { $0.playlist?.appleMusicPlaylistID }
+            )
+
+            for id in playlistIDs {
+                await cache.warm(playlistID: id)
+            }
+
+            var stillMissing: [PlaylistTrack] = []
+
+            for track in missingLibrary {
+                if let raw = track.musicItemID, let song = cache.song(for: raw) {
+                    found[raw] = song
+                } else {
+                    stillMissing.append(track)
+                }
+            }
+
+            if !stillMissing.isEmpty {
+                print("[Play] falling back for", stillMissing.count, "song(s)")
+
+                let ids = stillMissing
+                    .compactMap { $0.musicItemID }
+                    .map { MusicItemID($0) }
+
+                let fallback = try await resolveLibrarySongs(
+                    for: stillMissing,
+                    ids: ids
+                )
+
+                cache.remember(Array(fallback.values))
+
+                for (id, song) in fallback {
+                    found[id.rawValue] = song
+                }
+            }
+        }
+
+        return found
+    }
+
+    private func fetchSongsByID(
+        _ ids: [MusicItemID]
+    ) async throws -> [MusicItemID: Song] {
         var seen = Set<MusicItemID>()
-        
+
         let uniqueIDs = ids.filter { id in
             seen.insert(id).inserted
         }
-        
+
         var songsByID: [MusicItemID: Song] = [:]
-        
+
         let batchSize = 25
-        
+
         for start in stride(
             from: 0,
             to: uniqueIDs.count,
@@ -192,22 +295,22 @@ final class PlaybackService: ObservableObject {
         ) {
             let end = min(start + batchSize, uniqueIDs.count)
             let batch = Array(uniqueIDs[start..<end])
-            
+
             let request = MusicCatalogResourceRequest<Song>(
                 matching: \.id,
                 memberOf: batch
             )
-            
+
             let response = try await request.response()
-            
+
             for song in response.items {
                 songsByID[song.id] = song
             }
         }
-        
+
         return songsByID
     }
-    
+
     private func fetchLibrarySongsByID(
         _ ids: [MusicItemID]
     ) async throws -> [MusicItemID: Song] {
@@ -259,35 +362,7 @@ final class PlaybackService: ObservableObject {
 
         return songsByID
     }
-    
-    func skipToNext() async {
-        guard !isLoading else {
-            return
-        }
 
-        errorMessage = nil
-
-        do {
-            try await player.skipToNextEntry()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func skipToPrevious() async {
-        guard !isLoading else {
-            return
-        }
-
-        errorMessage = nil
-
-        do {
-            try await player.skipToPreviousEntry()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-    
     private func resolveLibrarySongs(
         for tracks: [PlaylistTrack],
         ids: [MusicItemID]
@@ -372,6 +447,8 @@ final class PlaybackService: ObservableObject {
         return songsByID
     }
 }
+
+// MARK: - Errors
 
 private enum PlaybackError: LocalizedError {
     case permissionRequired

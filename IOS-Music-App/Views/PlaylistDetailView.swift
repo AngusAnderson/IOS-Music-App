@@ -201,6 +201,14 @@ struct PlaylistDetailView: View {
                 in: modelContext
             )
 
+            if let id = node.appleMusicPlaylistID {
+                ArtworkCache.shared.invalidate(playlistID: id)
+
+                Task {
+                    await ArtworkCache.shared.warm(playlistID: id)
+                }
+            }
+
             if result.hasChanges {
                 syncMessage = "Added \(result.added), removed \(result.removed), "
                     + "updated \(result.updated). \(result.total) songs total."
@@ -234,10 +242,10 @@ struct PlaylistDetailView: View {
             .adaptiveGlassButton(prominent: true)
             .disabled(playback.isLoading)
 
-            if playback.isLoading {
-                ProgressView("Preparing Playback…")
-                    .font(.caption)
-            }
+//            if playback.isLoading {
+//                ProgressView("Preparing Playback…")
+//                    .font(.caption)
+//            }
 
             if let errorMessage = playback.errorMessage {
                 Text(errorMessage)

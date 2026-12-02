@@ -8,9 +8,10 @@ final class ArtworkCache: ObservableObject {
 
     @Published private(set) var artwork: [String: Artwork] = [:]
 
+    private var songs: [String: Song] = [:]
     private var requestedIDs: Set<String> = []
     private var pendingIDs: Set<MusicItemID> = []
-    private var warmedPlaylists: Set<String> = []
+    private var warmTasks: [String: Task<Bool, Never>] = [:]
     private var flushTask: Task<Void, Never>?
 
     private init() {}
@@ -22,12 +23,47 @@ final class ArtworkCache: ObservableObject {
         return artwork[id]
     }
 
+    func song(for id: String) -> Song? {
+        songs[id]
+    }
+
+    func remember(_ list: [Song]) {
+        var updated = artwork
+
+        for song in list {
+            songs[song.id.rawValue] = song
+
+            if let art = song.artwork {
+                updated[song.id.rawValue] = art
+            }
+        }
+
+        artwork = updated
+    }
+
+    func invalidate(playlistID: String) {
+        warmTasks[playlistID] = nil
+    }
+
     // MARK: - Imported playlists (library IDs)
 
     func warm(playlistID: String) async {
-        guard !warmedPlaylists.contains(playlistID) else { return }
-        warmedPlaylists.insert(playlistID)
+        if let existing = warmTasks[playlistID] {
+            _ = await existing.value
+            return
+        }
 
+        let task = Task { await self.performWarm(playlistID: playlistID) }
+        warmTasks[playlistID] = task
+
+        let succeeded = await task.value
+
+        if !succeeded {
+            warmTasks[playlistID] = nil
+        }
+    }
+
+    private func performWarm(playlistID: String) async -> Bool {
         do {
             var request = MusicLibraryRequest<Playlist>()
             request.filter(
@@ -38,8 +74,7 @@ final class ArtworkCache: ObservableObject {
             let response = try await request.response()
 
             guard let playlist = response.items.first else {
-                warmedPlaylists.remove(playlistID)
-                return
+                return false
             }
 
             let detailed = try await playlist.with(
@@ -47,7 +82,7 @@ final class ArtworkCache: ObservableObject {
                 preferredSource: .library
             )
 
-            guard var batch = detailed.tracks else { return }
+            guard var batch = detailed.tracks else { return false }
 
             ingest(batch)
 
@@ -57,23 +92,24 @@ final class ArtworkCache: ObservableObject {
                 batch = next
             }
 
-            print("[ArtworkCache] warmed playlist, \(artwork.count) covers cached")
+            print("[ArtworkCache] warmed playlist, \(songs.count) songs cached")
+            return true
         } catch {
-            warmedPlaylists.remove(playlistID)
             print("[ArtworkCache] warm failed:", error)
+            return false
         }
     }
 
     private func ingest(_ tracks: MusicItemCollection<Track>) {
-        var updated = artwork
+        var songList: [Song] = []
 
         for track in tracks {
-            if case let .song(song) = track, let art = song.artwork {
-                updated[song.id.rawValue] = art
+            if case let .song(song) = track {
+                songList.append(song)
             }
         }
 
-        artwork = updated
+        remember(songList)
     }
 
     // MARK: - Catalog songs added from search
@@ -115,15 +151,7 @@ final class ArtworkCache: ObservableObject {
                 )
 
                 let response = try await request.response()
-                var updated = artwork
-
-                for song in response.items {
-                    if let art = song.artwork {
-                        updated[song.id.rawValue] = art
-                    }
-                }
-
-                artwork = updated
+                remember(Array(response.items))
             } catch {
                 print("[ArtworkCache] catalog request failed:", error)
 
