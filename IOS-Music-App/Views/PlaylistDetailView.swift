@@ -13,23 +13,44 @@ struct PlaylistDetailView: View {
     private var selectedTraversal: PlaybackTraversal = .depthFirst
 
     var body: some View {
+        let children = node.sortedChildren
+        let tracks = node.sortedTracks
+
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 Button("Preview Queue") {
                     previewQueue()
                 }
                 .buttonStyle(.bordered)
 
                 playbackSection
+                    .padding(.bottom, 12)
 
-                if !node.sortedChildren.isEmpty {
-                    childPlaylistsSection
+                if !children.isEmpty {
+                    Text("Playlists")
+                        .font(.headline)
+
+                    ForEach(children) { child in
+                        childRow(child)
+                    }
                 }
 
-                if !node.tracks.isEmpty {
-                    tracksSection
+                if !tracks.isEmpty {
+                    Text("Songs")
+                        .font(.headline)
+                        .padding(.top, 12)
+
+                    ForEach(
+                        Array(tracks.enumerated()),
+                        id: \.element.id
+                    ) { index, track in
+                        TrackListRow(
+                            track: track,
+                            canMoveUp: index > 0,
+                            canMoveDown: index < tracks.count - 1
+                        )
+                    }
                 }
-                
             }
             .padding()
         }
@@ -40,28 +61,19 @@ struct PlaylistDetailView: View {
                     Button {
                         showPlaylistEditorSheet = true
                     } label: {
-                        Label(
-                            "New Playlist",
-                            systemImage: "plus"
-                        )
+                        Label("New Playlist", systemImage: "plus")
                     }
 
                     Button {
                         showingRenameSheet = true
                     } label: {
-                        Label(
-                            "Rename Playlist",
-                            systemImage: "pencil"
-                        )
+                        Label("Rename Playlist", systemImage: "pencil")
                     }
 
                     Button {
                         showingAddSongsSheet = true
                     } label: {
-                        Label(
-                            "Add Songs",
-                            systemImage: "music.note"
-                        )
+                        Label("Add Songs", systemImage: "music.note")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -146,95 +158,38 @@ struct PlaylistDetailView: View {
         }
     }
 
-    // MARK: - Child playlists
+    // MARK: - Child playlist row
 
-    private var childPlaylistsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Playlists")
-                .font(.headline)
+    private func childRow(_ child: PlaylistNode) -> some View {
+        NavigationLink {
+            PlaylistDetailView(node: child)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "folder.fill")
+                    .foregroundStyle(.tint)
 
-            if node.sortedChildren.isEmpty {
-                Text("No child playlists yet.")
+                Text(child.name)
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(node.sortedChildren) { child in
-                    NavigationLink {
-                        PlaylistDetailView(node: child)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "folder.fill")
-                                .foregroundStyle(.tint)
-
-                            Text(child.name)
-                                .foregroundStyle(.primary)
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding()
-                        .frame(
-                            maxWidth: .infinity,
-                            alignment: .leading
-                        )
-                        .background(
-                            Color.secondary.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 12)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .playlistDragAndDrop(for: child)
-                    .playlistActions(for: child)
-                }
             }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color.secondary.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: 12)
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .playlistDragAndDrop(for: child)
+        .playlistActions(for: child)
     }
 
-    // MARK: - Direct songs
-
-    private var tracksSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Songs")
-                .font(.headline)
-
-            if node.sortedTracks.isEmpty {
-                Text("No songs added directly to this playlist.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(node.sortedTracks) { track in
-                    HStack(spacing: 12) {
-                        Image(systemName: "music.note")
-                            .foregroundStyle(.secondary)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(track.title)
-                                .font(.body)
-
-                            Text(track.artistName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-                    }
-                    .padding()
-                    .frame(
-                        maxWidth: .infinity,
-                        alignment: .leading
-                    )
-                    .background(
-                        Color.secondary.opacity(0.05),
-                        in: RoundedRectangle(cornerRadius: 12)
-                    )
-                    .contentShape(Rectangle())
-                    .trackActions(for: track)
-                }
-            }
-        }
-    }
     // MARK: - Debug queue preview
 
     private func previewQueue() {

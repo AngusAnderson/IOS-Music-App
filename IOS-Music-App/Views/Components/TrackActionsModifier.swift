@@ -5,42 +5,10 @@ private struct TrackActionsModifier: ViewModifier {
     @Environment(\.modelContext) private var modelContext
 
     let track: PlaylistTrack
+    let canMoveUp: Bool
+    let canMoveDown: Bool
 
     @State private var errorMessage: String?
-
-    private var orderedTracks: [PlaylistTrack] {
-        guard let playlist = track.playlist else {
-            return []
-        }
-
-        return playlist.tracks.sorted { first, second in
-            if first.sortIndex != second.sortIndex {
-                return first.sortIndex < second.sortIndex
-            }
-
-            return first.id.uuidString < second.id.uuidString
-        }
-    }
-
-    private var currentIndex: Int? {
-        orderedTracks.firstIndex { $0.id == track.id }
-    }
-
-    private var canMoveUp: Bool {
-        guard let index = currentIndex else {
-            return false
-        }
-
-        return index > 0
-    }
-
-    private var canMoveDown: Bool {
-        guard let index = currentIndex else {
-            return false
-        }
-
-        return index < orderedTracks.count - 1
-    }
 
     func body(content: Content) -> some View {
         content
@@ -63,16 +31,10 @@ private struct TrackActionsModifier: ViewModifier {
                 "Could Not Reorder Song",
                 isPresented: Binding(
                     get: { errorMessage != nil },
-                    set: { presented in
-                        if !presented {
-                            errorMessage = nil
-                        }
-                    }
+                    set: { if !$0 { errorMessage = nil } }
                 )
             ) {
-                Button("OK", role: .cancel) {
-                    errorMessage = nil
-                }
+                Button("OK", role: .cancel) { errorMessage = nil }
             } message: {
                 Text(errorMessage ?? "")
             }
@@ -94,9 +56,17 @@ private struct TrackActionsModifier: ViewModifier {
 }
 
 extension View {
-    func trackActions(for track: PlaylistTrack) -> some View {
+    func trackActions(
+        for track: PlaylistTrack,
+        canMoveUp: Bool,
+        canMoveDown: Bool
+    ) -> some View {
         modifier(
-            TrackActionsModifier(track: track)
+            TrackActionsModifier(
+                track: track,
+                canMoveUp: canMoveUp,
+                canMoveDown: canMoveDown
+            )
         )
     }
 }
