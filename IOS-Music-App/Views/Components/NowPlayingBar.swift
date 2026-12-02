@@ -15,6 +15,8 @@ struct NowPlayingBar: View {
     private var isPlaying: Bool {
         playerState.playbackStatus == .playing
     }
+    
+    @State private var showingPlayer = false
 
     var body: some View {
         Group {
@@ -22,7 +24,7 @@ struct NowPlayingBar: View {
                 GlassContainer(spacing: Theme.Spacing.s) {
                     HStack(spacing: Theme.Spacing.m) {
                         Button {
-                            showingQueue = true
+                            showingPlayer = true
                         } label: {
                             HStack(spacing: Theme.Spacing.m) {
                                 artwork(for: entry)
@@ -45,7 +47,10 @@ struct NowPlayingBar: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Opens the playback queue")
+                        .accessibilityHint("Opens the now playing view")
+                        
+                        AudioVisualiser(isPlaying: isPlaying)
+                            .frame(width: 24, height: 22)
 
                         GlassIconButton(
                             systemName: isPlaying ? "pause.fill" : "play.fill",
@@ -69,8 +74,8 @@ struct NowPlayingBar: View {
                 .padding(.bottom, Theme.Spacing.s)
             }
         }
-        .sheet(isPresented: $showingQueue) {
-            PlaybackQueueView()
+        .sheet(isPresented: $showingPlayer) {
+            NowPlayingView()
                 .environmentObject(playback)
         }
     }
