@@ -3,7 +3,9 @@ import SwiftUI
 struct AudioVisualiser: View {
     var isPlaying: Bool
     var barCount: Int = 5
-    var color: Color = Theme.accent
+    var color: Color? = nil
+    
+    @Environment(\.albumAccent) private var albumAccent
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,6 +26,7 @@ struct AudioVisualiser: View {
     }
 
     var body: some View {
+        let tint = color ?? albumAccent
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isSettled)) { timeline in
             Canvas { context, size in
                 let count = max(barCount, 1)
@@ -47,7 +50,7 @@ struct AudioVisualiser: View {
 
                     context.fill(
                         Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                        with: .color(color)
+                        with: .color(tint)
                     )
                 }
             }

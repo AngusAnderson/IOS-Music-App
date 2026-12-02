@@ -14,7 +14,8 @@ final class PlaybackService: ObservableObject {
     
     func play(
         node: PlaylistNode,
-        traversal: PlaybackTraversal = .depthFirst
+        traversal: PlaybackTraversal = .depthFirst,
+        startingAt startTrack: PlaylistTrack? = nil
     ) async {
         guard !isLoading else {
             return
@@ -75,7 +76,7 @@ final class PlaybackService: ObservableObject {
                 ids: libraryIDs
             )
 
-            let orderedSongs: [Song] = tracks.compactMap { track in
+            let resolved: [(track: PlaylistTrack, song: Song)] = tracks.compactMap { track in
                 guard let rawID = track.musicItemID else {
                     return nil
                 }
@@ -84,24 +85,33 @@ final class PlaybackService: ObservableObject {
 
                 switch track.source {
                 case .catalog:
-                    return catalogSongs[id]
+                    guard let song = catalogSongs[id] else { return nil }
+                    return (track, song)
 
                 case .library:
-                    return librarySongs[id]
+                    guard let song = librarySongs[id] else { return nil }
+                    return (track, song)
 
                 case .sample:
                     return nil
                 }
             }
 
-            skippedTrackCount = tracks.count - orderedSongs.count
+            skippedTrackCount = tracks.count - resolved.count
 
-            guard !orderedSongs.isEmpty else {
+            guard !resolved.isEmpty else {
                 throw PlaybackError.noResolvedSongs
             }
 
+            let orderedSongs = resolved.map(\.song)
+
+            let startSong = startTrack.flatMap { start in
+                resolved.first { $0.track.id == start.id }?.song
+            }
+
             player.queue = ApplicationMusicPlayer.Queue(
-                for: orderedSongs
+                for: orderedSongs,
+                startingAt: startSong
             )
 
             player.state.shuffleMode = .off

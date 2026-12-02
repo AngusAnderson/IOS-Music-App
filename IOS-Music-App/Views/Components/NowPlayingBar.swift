@@ -63,12 +63,11 @@ struct NowPlayingBar: View {
                     .padding(.leading, 10)
                     .padding(.trailing, 10)
                     .padding(.vertical, Theme.Spacing.s)
-                    .glassSurface(
-                        in: RoundedRectangle(
-                            cornerRadius: 30,
-                            style: .continuous
-                        )
+                    .background(
+                        .regularMaterial,
+                        in: RoundedRectangle(cornerRadius: 30, style: .continuous)
                     )
+                    .glassSurface(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
                 }
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.bottom, Theme.Spacing.s)

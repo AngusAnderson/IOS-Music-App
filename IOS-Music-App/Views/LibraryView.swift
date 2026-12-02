@@ -70,6 +70,7 @@ struct LibraryView: View {
         .sheet(isPresented: $showingImportSheet) {
             ImportPlaylistsSheet()
         }
+        .albumTint()
     }
 
     private var emptyState: some View {

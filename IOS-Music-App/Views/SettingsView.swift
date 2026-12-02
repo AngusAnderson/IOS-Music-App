@@ -7,6 +7,9 @@ struct SettingsView: View {
 
     @AppStorage(PlaybackTraversal.storageKey)
     private var selectedTraversal: PlaybackTraversal = .depthFirst
+    
+    @AppStorage(AppSettings.dynamicBackgroundKey)
+    private var dynamicBackground = true
 
     @Query(
         filter: #Predicate<PlaylistNode> { $0.appleMusicPlaylistID != nil }
@@ -49,6 +52,18 @@ struct SettingsView: View {
                     )
                 }
                 .listRowBackground(rowBackground)
+                
+                Section {
+                    Toggle(
+                        "Match Album Colours",
+                        isOn: $dynamicBackground
+                    )
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("Tints the app background with colours from the song that's playing.")
+                }
+                .glassRows()
 
                 Section {
                     Button {

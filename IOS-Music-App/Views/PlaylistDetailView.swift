@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import MusicKit
 
 struct PlaylistDetailView: View {
     let node: PlaylistNode
@@ -14,8 +15,23 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var playback: PlaybackService
 
+    @ObservedObject private var queue =
+        ApplicationMusicPlayer.shared.queue
+
+    @ObservedObject private var playerState =
+        ApplicationMusicPlayer.shared.state
+
     @AppStorage(PlaybackTraversal.storageKey)
     private var selectedTraversal: PlaybackTraversal = .depthFirst
+
+    private var isActivePlaylist: Bool {
+        playback.activePlaylistName == node.name
+            && queue.currentEntry != nil
+    }
+
+    private var isPlaying: Bool {
+        playerState.playbackStatus == .playing
+    }
 
     var body: some View {
         let children = node.sortedChildren
@@ -49,7 +65,10 @@ struct PlaylistDetailView: View {
                         TrackListRow(
                             track: track,
                             canMoveUp: index > 0,
-                            canMoveDown: index < tracks.count - 1
+                            canMoveDown: index < tracks.count - 1,
+                            onPlay: {
+                                play(startingAt: track)
+                            }
                         )
                     }
                 }
@@ -69,6 +88,11 @@ struct PlaylistDetailView: View {
         .background { AppBackground() }
         .navigationTitle(node.name)
         .navigationBarTitleDisplayMode(.large)
+        .task {
+            if let playlistID = node.appleMusicPlaylistID {
+                await ArtworkCache.shared.warm(playlistID: playlistID)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -134,11 +158,6 @@ struct PlaylistDetailView: View {
         } message: {
             Text(syncMessage ?? "")
         }
-        .task {
-            if let playlistID = node.appleMusicPlaylistID {
-                await ArtworkCache.shared.warm(playlistID: playlistID)
-            }
-        }
     }
 
     // MARK: - Section title
@@ -197,40 +216,22 @@ struct PlaylistDetailView: View {
 
     private var playbackSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            GlassContainer(spacing: Theme.Spacing.s) {
-                HStack(spacing: Theme.Spacing.s) {
-                    Button {
-                        let traversal = selectedTraversal
-
-                        Task {
-                            await playback.play(
-                                node: node,
-                                traversal: traversal
-                            )
-                        }
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                    }
-                    .adaptiveGlassButton(prominent: true)
-
-                    GlassIconButton(
-                        systemName: "pause.fill",
-                        label: "Pause"
-                    ) {
-                        playback.pause()
-                    }
-
-                    GlassIconButton(
-                        systemName: "playpause.fill",
-                        label: "Resume"
-                    ) {
-                        Task { await playback.resume() }
-                    }
+            Button {
+                if isActivePlaylist {
+                    Task { await playback.togglePlayback() }
+                } else {
+                    play(startingAt: nil)
                 }
+            } label: {
+                Label(
+                    primaryTitle,
+                    systemImage: primaryIcon
+                )
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
             }
+            .adaptiveGlassButton(prominent: true)
             .disabled(playback.isLoading)
 
             if playback.isLoading {
@@ -252,6 +253,28 @@ struct PlaylistDetailView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private var primaryTitle: String {
+        guard isActivePlaylist else { return "Play" }
+        return isPlaying ? "Pause" : "Resume"
+    }
+
+    private var primaryIcon: String {
+        guard isActivePlaylist, isPlaying else { return "play.fill" }
+        return "pause.fill"
+    }
+
+    private func play(startingAt track: PlaylistTrack?) {
+        let traversal = selectedTraversal
+
+        Task {
+            await playback.play(
+                node: node,
+                traversal: traversal,
+                startingAt: track
+            )
         }
     }
 
