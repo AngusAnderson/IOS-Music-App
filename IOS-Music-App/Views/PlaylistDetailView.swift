@@ -7,6 +7,9 @@ struct PlaylistDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
 
+    @Query(filter: #Predicate<PlaylistNode> { $0.pinnedAt != nil })
+    private var pinnedNodes: [PlaylistNode]
+
     @State private var showPlaylistEditorSheet = false
     @State private var showingRenameSheet = false
     @State private var showingAddSongsSheet = false
@@ -31,6 +34,10 @@ struct PlaylistDetailView: View {
 
     private var isPlaying: Bool {
         playerState.playbackStatus == .playing
+    }
+
+    private var pinLimitReached: Bool {
+        !node.isPinned && pinnedNodes.count >= PlaylistNode.maxPinned
     }
 
     var body: some View {
@@ -114,6 +121,16 @@ struct PlaylistDetailView: View {
                         Label("Add Songs", systemImage: "music.note")
                     }
 
+                    Button {
+                        togglePin()
+                    } label: {
+                        Label(
+                            pinTitle,
+                            systemImage: node.isPinned ? "pin.slash" : "pin"
+                        )
+                    }
+                    .disabled(pinLimitReached)
+
                     if node.isSyncable {
                         Button {
                             Task { await syncWithAppleMusic() }
@@ -158,6 +175,19 @@ struct PlaylistDetailView: View {
         } message: {
             Text(syncMessage ?? "")
         }
+    }
+
+    // MARK: - Pinning
+
+    private var pinTitle: String {
+        if node.isPinned { return "Unpin from Home" }
+        if pinLimitReached { return "Pin to Home (limit of \(PlaylistNode.maxPinned) reached)" }
+        return "Pin to Home"
+    }
+
+    private func togglePin() {
+        node.pinnedAt = node.isPinned ? nil : .now
+        try? modelContext.save()
     }
 
     // MARK: - Section title
@@ -241,11 +271,6 @@ struct PlaylistDetailView: View {
             }
             .adaptiveGlassButton(prominent: true)
             .disabled(playback.isLoading)
-
-//            if playback.isLoading {
-//                ProgressView("Preparing Playback…")
-//                    .font(.caption)
-//            }
 
             if let errorMessage = playback.errorMessage {
                 Text(errorMessage)

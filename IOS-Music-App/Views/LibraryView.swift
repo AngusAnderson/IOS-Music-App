@@ -10,7 +10,6 @@ struct LibraryView: View {
     )
     private var rootNodes: [PlaylistNode]
 
-    @State private var showingSettings = false
     @State private var showingImportSheet = false
 
     var body: some View {
@@ -41,14 +40,6 @@ struct LibraryView: View {
             .background { AppBackground() }
             .navigationTitle("Your library")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Label("Settings", systemImage: "gearshape")
-                    }
-                }
-
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingImportSheet = true
@@ -61,16 +52,9 @@ struct LibraryView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            NowPlayingBar()
-        }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView()
-        }
         .sheet(isPresented: $showingImportSheet) {
             ImportPlaylistsSheet()
         }
-        .albumTint()
     }
 
     private var emptyState: some View {

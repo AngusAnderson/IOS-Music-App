@@ -13,7 +13,8 @@ import SwiftData
         .modelContainer(
             for: [
                 PlaylistNode.self,
-                PlaylistTrack.self
+                PlaylistTrack.self,
+                PlayEvent.self
             ]
         )
     }
