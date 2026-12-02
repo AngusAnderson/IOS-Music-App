@@ -83,7 +83,6 @@ struct SettingsView: View {
                 .listRowBackground(rowBackground)
             }
             .scrollContentBackground(.hidden)
-            .background { AppBackground() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -105,6 +104,7 @@ struct SettingsView: View {
                 Text(syncMessage ?? "")
             }
         }
+        .glassSheet()
     }
 
     private var rowBackground: some View {

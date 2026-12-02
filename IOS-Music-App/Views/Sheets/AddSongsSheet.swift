@@ -19,69 +19,57 @@ struct AddSongsSheet: View {
 
     private let musicService = AppleMusicService()
 
+    private var canSearch: Bool {
+        !isSearching && !searchText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    TextField(
-                        "Search songs or artists",
-                        text: $searchText
-                    )
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .onSubmit {
-                        guard !isSearching else {
-                            return
-                        }
+            VStack(spacing: 0) {
+                searchBar
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Spacing.s)
 
-                        Task {
-                            await search()
+                List {
+                    if isSearching {
+                        Section {
+                            HStack {
+                                Spacer()
+                                ProgressView("Searching Apple Music…")
+                                Spacer()
+                            }
                         }
-                    }
-
-                    Button("Search") {
-                        Task {
-                            await search()
+                        .listRowBackground(Color.clear)
+                    } else if let searchError {
+                        Section {
+                            Text(searchError)
+                                .foregroundStyle(.red)
                         }
-                    }
-                    .disabled(
-                        isSearching ||
-                        searchText.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        ).isEmpty
-                    )
-                }
-
-                if isSearching {
-                    Section {
-                        HStack {
-                            Spacer()
-                            ProgressView("Searching Apple Music…")
-                            Spacer()
+                        .glassRows()
+                    } else if !hasSearched {
+                        Section {
+                            Text("Search for songs to add to this playlist.")
+                                .foregroundStyle(.secondary)
                         }
-                    }
-                } else if let searchError {
-                    Section {
-                        Text(searchError)
-                            .foregroundStyle(.red)
-                    }
-                } else if !hasSearched {
-                    Section {
-                        Text("Search for songs to add to this playlist.")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if results.isEmpty {
-                    Section {
-                        Text("No songs found. Try another search.")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section("Results") {
-                        ForEach(results) { song in
-                            songRow(song)
+                        .listRowBackground(Color.clear)
+                    } else if results.isEmpty {
+                        Section {
+                            Text("No songs found. Try another search.")
+                                .foregroundStyle(.secondary)
                         }
+                        .listRowBackground(Color.clear)
+                    } else {
+                        Section("Results") {
+                            ForEach(results) { song in
+                                songRow(song)
+                            }
+                        }
+                        .glassRows()
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("Add Songs")
             .navigationBarTitleDisplayMode(.inline)
@@ -110,33 +98,81 @@ struct AddSongsSheet: View {
                 Text(saveError ?? "")
             }
         }
+        .glassSheet()
     }
+
+    // MARK: - Search bar
+
+    private var searchBar: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+
+            TextField(
+                "Search songs or artists",
+                text: $searchText
+            )
+            .submitLabel(.search)
+            .autocorrectionDisabled()
+            .onSubmit {
+                guard canSearch else {
+                    return
+                }
+
+                Task {
+                    await search()
+                }
+            }
+
+            Button {
+                Task {
+                    await search()
+                }
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(
+                        canSearch ? Theme.accent : Color.secondary
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSearch)
+            .accessibilityLabel("Search")
+        }
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s + 2)
+        .glassSurface(in: Capsule())
+    }
+
+    // MARK: - Song row
 
     private func songRow(_ song: Song) -> some View {
         let isAdded = contains(song)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.Spacing.m) {
             if let artwork = song.artwork {
                 ArtworkImage(
                     artwork,
                     width: 48,
                     height: 48
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(shape)
             } else {
                 Image(systemName: "music.note")
                     .frame(width: 48, height: 48)
-                    .background(.quaternary)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .background(.thinMaterial, in: shape)
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(song.title)
                     .font(.body)
+                    .lineLimit(1)
 
                 Text(song.artistName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -150,9 +186,9 @@ struct AddSongsSheet: View {
                         : "plus.circle"
                 )
                 .font(.title2)
-                .foregroundStyle(isAdded ? Color.green : Color.accentColor)
+                .foregroundStyle(isAdded ? Color.green : Theme.accent)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .disabled(isAdded)
             .accessibilityLabel(
                 isAdded
@@ -161,6 +197,8 @@ struct AddSongsSheet: View {
             )
         }
     }
+
+    // MARK: - Logic
 
     @MainActor
     private func search() async {
@@ -186,10 +224,10 @@ struct AddSongsSheet: View {
         } catch {
             let nsError = error as NSError
 
-                print("MusicKit error:", error)
-                print("Domain:", nsError.domain)
-                print("Code:", nsError.code)
-                print("Details:", nsError.userInfo)
+            print("MusicKit error:", error)
+            print("Domain:", nsError.domain)
+            print("Code:", nsError.code)
+            print("Details:", nsError.userInfo)
 
             searchError = """
             Could not search Apple Music. \(error.localizedDescription)

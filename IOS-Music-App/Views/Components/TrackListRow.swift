@@ -1,17 +1,16 @@
 import SwiftUI
+import MusicKit
 
 struct TrackListRow: View {
     let track: PlaylistTrack
     let canMoveUp: Bool
     let canMoveDown: Bool
 
+    @ObservedObject private var artworkCache = ArtworkCache.shared
+
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: "music.note")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(.thinMaterial, in: Circle())
+            cover
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
@@ -33,10 +32,29 @@ struct TrackListRow: View {
             Divider().opacity(0.4)
         }
         .contentShape(Rectangle())
+        .task {
+            artworkCache.request(for: track)
+        }
         .trackActions(
             for: track,
             canMoveUp: canMoveUp,
             canMoveDown: canMoveDown
         )
+    }
+
+    @ViewBuilder
+    private var cover: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        if let artwork = artworkCache.artwork(for: track) {
+            ArtworkImage(artwork, width: 48, height: 48)
+                .clipShape(shape)
+        } else {
+            Image(systemName: "music.note")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(width: 48, height: 48)
+                .background(.thinMaterial, in: shape)
+        }
     }
 }

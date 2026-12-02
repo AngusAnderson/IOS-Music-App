@@ -134,6 +134,11 @@ struct PlaylistDetailView: View {
         } message: {
             Text(syncMessage ?? "")
         }
+        .task {
+            if let playlistID = node.appleMusicPlaylistID {
+                await ArtworkCache.shared.warm(playlistID: playlistID)
+            }
+        }
     }
 
     // MARK: - Section title

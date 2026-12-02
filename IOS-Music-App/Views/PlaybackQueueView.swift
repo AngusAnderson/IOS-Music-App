@@ -86,7 +86,6 @@ struct PlaybackQueueView: View {
             .listStyle(.plain)
             .listRowSeparator(.hidden)
             .scrollContentBackground(.hidden)
-            .background { AppBackground() }
             .navigationTitle("Playback Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,6 +96,7 @@ struct PlaybackQueueView: View {
                 }
             }
         }
+        .glassSheet()
     }
 
     // MARK: - Playback controls
