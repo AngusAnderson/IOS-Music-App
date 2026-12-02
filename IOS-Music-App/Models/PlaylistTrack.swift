@@ -11,23 +11,25 @@ enum MusicReferenceSource: String, Codable {
 final class PlaylistTrack {
     @Attribute(.unique)
     var id: UUID
-    
+
     var title: String
     var artistName: String
     var sortIndex: Int
-    
+
     var musicItemID: String?
-    
     var sourceRawValue: String
-    
+
+    var isFromAppleMusic: Bool = false
+
     var playlist: PlaylistNode?
-    
+
     init(
         title: String,
         artistName: String,
         sortIndex: Int = 0,
         musicItemID: String? = nil,
-        source: MusicReferenceSource = .sample
+        source: MusicReferenceSource = .sample,
+        isFromAppleMusic: Bool = false
     ) {
         self.id = UUID()
         self.title = title
@@ -35,14 +37,11 @@ final class PlaylistTrack {
         self.sortIndex = sortIndex
         self.musicItemID = musicItemID
         self.sourceRawValue = source.rawValue
+        self.isFromAppleMusic = isFromAppleMusic
     }
-    
+
     var source: MusicReferenceSource {
-        get {
-            MusicReferenceSource(rawValue: sourceRawValue) ?? .sample
-        }
-        set {
-            sourceRawValue = newValue.rawValue
-        }
+        get { MusicReferenceSource(rawValue: sourceRawValue) ?? .sample }
+        set { sourceRawValue = newValue.rawValue }
     }
 }
