@@ -171,10 +171,12 @@ final class PlaybackService: ObservableObject {
 
             print("[Play] starting")
             try await player.play()
+            Haptics.play()
             print("[Play] playing, status:", player.state.playbackStatus)
         } catch {
             print("[Play] failed:", error)
             errorMessage = error.localizedDescription
+            Haptics.error()
         }
     }
 
@@ -202,6 +204,7 @@ final class PlaybackService: ObservableObject {
     }
 
     func togglePlayback() async {
+        Haptics.transport()
         if player.state.playbackStatus == .playing {
             pause()
         } else {
@@ -249,6 +252,7 @@ final class PlaybackService: ObservableObject {
         stagedItems.removeAll()
 
         isShuffleOn.toggle()
+        Haptics.toggle(isOn: isShuffleOn)
         UserDefaults.standard.set(isShuffleOn, forKey: "shuffleEnabled")
         player.state.shuffleMode = isShuffleOn ? .songs : .off
 
@@ -257,6 +261,7 @@ final class PlaybackService: ObservableObject {
 
     func cycleRepeat() {
         repeatSetting = repeatSetting.next
+        Haptics.toggle(isOn: repeatSetting != .off)
         UserDefaults.standard.set(repeatSetting.rawValue, forKey: "repeatSetting")
         player.state.repeatMode = repeatSetting.musicKitMode
     }
@@ -294,6 +299,7 @@ final class PlaybackService: ObservableObject {
                 applyPlaybackModes()
                 try await player.prepareToPlay()
                 showToast("Added to queue")
+                Haptics.queued()
                 return
             }
 
@@ -305,6 +311,7 @@ final class PlaybackService: ObservableObject {
                 stagedItems.insert(item, at: 0)
                 try await stage(item)
                 showToast("Playing next")
+                Haptics.queued()
 
             case .last:
                 userQueue.append(item)
@@ -315,9 +322,11 @@ final class PlaybackService: ObservableObject {
                 }
 
                 showToast("Added to queue")
+                Haptics.queued()
             }
         } catch {
             errorMessage = error.localizedDescription
+            Haptics.error()
         }
     }
 
