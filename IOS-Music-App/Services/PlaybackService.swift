@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 import MusicKit
 
 // MARK: - Repeat setting
@@ -36,6 +37,13 @@ enum RepeatSetting: String, CaseIterable {
     }
 }
 
+// MARK: - User queue item
+
+struct QueuedSong: Identifiable {
+    let id = UUID()
+    let song: Song
+}
+
 @MainActor
 final class PlaybackService: ObservableObject {
     @Published private(set) var isLoading = false
@@ -50,11 +58,38 @@ final class PlaybackService: ObservableObject {
             rawValue: UserDefaults.standard.string(forKey: "repeatSetting") ?? ""
         ) ?? .off
 
+    @Published private(set) var userQueue: [QueuedSong] = []
+    @Published private(set) var stagedCount = 0
+    @Published private(set) var toastMessage: String?
+
     @Published var errorMessage: String?
 
     private var canPlayCatalogCached = false
 
+    private var stagedItems: [QueuedSong] = [] {
+        didSet { stagedCount = stagedItems.count }
+    }
+
+    private var pendingInserts = 0
+    private var cancellables = Set<AnyCancellable>()
+
     let player = ApplicationMusicPlayer.shared
+
+    init() {
+        player.queue.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileUserQueue() }
+            }
+            .store(in: &cancellables)
+
+        Timer.publish(every: 0.5, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileUserQueue() }
+            }
+            .store(in: &cancellables)
+    }
 
     // MARK: - Play
 
@@ -129,6 +164,7 @@ final class PlaybackService: ObservableObject {
                 startingAt: startSong
             )
 
+            resetUserQueue()
             applyPlaybackModes()
 
             activePlaylistName = node.name
@@ -201,7 +237,7 @@ final class PlaybackService: ObservableObject {
         }
     }
 
-    // MARK: - Shuffle & Repeat (new)
+    // MARK: - Shuffle & Repeat
 
     private func applyPlaybackModes() {
         player.state.shuffleMode = isShuffleOn ? .songs : .off
@@ -209,15 +245,227 @@ final class PlaybackService: ObservableObject {
     }
 
     func toggleShuffle() {
+        removeStagedEntries()
+        stagedItems.removeAll()
+
         isShuffleOn.toggle()
         UserDefaults.standard.set(isShuffleOn, forKey: "shuffleEnabled")
         player.state.shuffleMode = isShuffleOn ? .songs : .off
+
+        stageIfNeeded()
     }
 
     func cycleRepeat() {
         repeatSetting = repeatSetting.next
         UserDefaults.standard.set(repeatSetting.rawValue, forKey: "repeatSetting")
         player.state.repeatMode = repeatSetting.musicKitMode
+    }
+
+    // MARK: - User queue
+
+    enum QueuePosition {
+        case next
+        case last
+    }
+
+    func enqueue(_ track: PlaylistTrack, at position: QueuePosition) async {
+        errorMessage = nil
+
+        do {
+            try await checkPlaybackAccess()
+
+            guard
+                track.source != .sample,
+                let raw = track.musicItemID,
+                !raw.isEmpty
+            else {
+                throw PlaybackError.noSupportedTracks
+            }
+
+            let songMap = try await resolveSongMap(for: [track])
+
+            guard let song = songMap[raw] else {
+                throw PlaybackError.noResolvedSongs
+            }
+
+            if player.queue.entries.isEmpty {
+                player.queue = ApplicationMusicPlayer.Queue(for: [song])
+                resetUserQueue()
+                applyPlaybackModes()
+                try await player.prepareToPlay()
+                showToast("Added to queue")
+                return
+            }
+
+            let item = QueuedSong(song: song)
+
+            switch position {
+            case .next:
+                userQueue.insert(item, at: 0)
+                stagedItems.insert(item, at: 0)
+                try await stage(item)
+                showToast("Playing next")
+
+            case .last:
+                userQueue.append(item)
+
+                if stagedItems.isEmpty {
+                    stagedItems.append(item)
+                    try await stage(item)
+                }
+
+                showToast("Added to queue")
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func clearUserQueue() {
+        removeStagedEntries()
+        stagedItems.removeAll()
+        userQueue.removeAll()
+        showToast("Queue cleared")
+    }
+
+    private func resetUserQueue() {
+        stagedItems.removeAll()
+        userQueue.removeAll()
+    }
+
+    private func stage(_ item: QueuedSong) async throws {
+        pendingInserts += 1
+        defer { pendingInserts -= 1 }
+
+        try await insertStaged(item)
+    }
+
+    private func insertStaged(_ item: QueuedSong) async throws {
+        do {
+            try await player.queue.insert(item.song, position: .afterCurrentEntry)
+        } catch {
+            stagedItems.removeAll { $0.id == item.id }
+            userQueue.removeAll { $0.id == item.id }
+            throw error
+        }
+    }
+
+    private func stageIfNeeded() {
+        guard
+            stagedItems.isEmpty,
+            let head = userQueue.first,
+            !player.queue.entries.isEmpty
+        else {
+            return
+        }
+
+        stagedItems.append(head)
+
+        pendingInserts += 1
+
+        Task {
+            defer { pendingInserts -= 1 }
+
+            do {
+                try await insertStaged(head)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func reconcileUserQueue() {
+        guard
+            pendingInserts == 0,
+            !userQueue.isEmpty || !stagedItems.isEmpty,
+            let current = player.queue.currentEntry
+        else {
+            return
+        }
+
+        let entries = Array(player.queue.entries)
+
+        guard let currentIndex = entries.firstIndex(where: { $0.id == current.id }) else {
+            return
+        }
+
+        let nextIndex = currentIndex + 1
+
+        while let first = stagedItems.first {
+            if nextIndex < entries.count,
+               entry(entries[nextIndex], matches: first.song) {
+                break
+            }
+
+            stagedItems.removeFirst()
+            userQueue.removeAll { $0.id == first.id }
+        }
+
+        stageIfNeeded()
+    }
+
+    private func entry(
+        _ entry: MusicPlayer.Queue.Entry,
+        matches song: Song
+    ) -> Bool {
+        if case let .song(entrySong)? = entry.item, entrySong.id == song.id {
+            return true
+        }
+
+        return entry.title == song.title
+    }
+
+    private func removeStagedEntries() {
+        guard
+            !stagedItems.isEmpty,
+            let current = player.queue.currentEntry
+        else {
+            return
+        }
+
+        let entries = Array(player.queue.entries)
+
+        guard let currentIndex = entries.firstIndex(where: { $0.id == current.id }) else {
+            return
+        }
+
+        var count = 0
+
+        for (offset, item) in stagedItems.enumerated() {
+            let index = currentIndex + 1 + offset
+
+            guard
+                index < entries.count,
+                case let .song(song)? = entries[index].item,
+                song.id == item.song.id
+            else {
+                break
+            }
+
+            count += 1
+        }
+
+        if count > 0 {
+            player.queue.entries.removeSubrange(
+                (currentIndex + 1)..<(currentIndex + 1 + count)
+            )
+        }
+    }
+
+    private func showToast(_ message: String) {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            toastMessage = message
+        }
+
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+
+            if toastMessage == message {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    toastMessage = nil
+                }
+            }
+        }
     }
 
     // MARK: - Access

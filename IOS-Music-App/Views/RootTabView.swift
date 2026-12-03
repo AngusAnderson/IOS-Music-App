@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import MusicKit
+import Combine
 
 enum AppTab: Hashable {
     case home
@@ -12,12 +13,19 @@ enum AppTab: Hashable {
 
 struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
 
     @ObservedObject private var queue =
         ApplicationMusicPlayer.shared.queue
 
     @State private var selection: AppTab = .home
     @State private var lastLoggedEntryID: String?
+
+    @State private var currentEvent: PlayEvent?
+    @State private var lastPlaybackTime: TimeInterval?
+
+    private let listenTicker = Timer.publish(every: 1, on: .main, in: .common)
+        .autoconnect()
 
     var body: some View {
         Group {
@@ -30,6 +38,14 @@ struct RootTabView: View {
         .albumTint()
         .onChange(of: queue.currentEntry?.id) { _, _ in
             logPlay()
+        }
+        .onReceive(listenTicker) { _ in
+            trackListening()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                try? modelContext.save()
+            }
         }
     }
 
@@ -103,6 +119,8 @@ struct RootTabView: View {
 
         lastLoggedEntryID = entry.id
 
+        try? modelContext.save()
+
         var duration: Double = 0
         var itemID: String?
 
@@ -111,16 +129,41 @@ struct RootTabView: View {
             itemID = song.id.rawValue
         }
 
-        modelContext.insert(
-            PlayEvent(
-                title: entry.title,
-                artistName: entry.subtitle ?? "Unknown Artist",
-                musicItemID: itemID,
-                duration: duration
-            )
+        let event = PlayEvent(
+            title: entry.title,
+            artistName: entry.subtitle ?? "Unknown Artist",
+            musicItemID: itemID,
+            duration: duration,
+            listenedSeconds: 0
         )
 
+        modelContext.insert(event)
         try? modelContext.save()
+
+        currentEvent = event
+        lastPlaybackTime = nil
+    }
+
+    private func trackListening() {
+        guard let event = currentEvent else { return }
+
+        let player = ApplicationMusicPlayer.shared
+        let time = player.playbackTime
+
+        defer { lastPlaybackTime = time }
+
+        guard
+            player.state.playbackStatus == .playing,
+            let last = lastPlaybackTime
+        else {
+            return
+        }
+
+        let delta = time - last
+
+        guard delta > 0, delta <= 2.5 else { return }
+
+        event.listenedSeconds = (event.listenedSeconds ?? 0) + delta
     }
 }
 

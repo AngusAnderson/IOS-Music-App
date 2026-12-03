@@ -16,6 +16,8 @@ struct TrackListRow: View {
         ApplicationMusicPlayer.shared.state
 
     @Environment(\.albumAccent) private var albumAccent
+    
+    @EnvironmentObject private var playback: PlaybackService
 
     private var isCurrent: Bool {
         guard
@@ -73,6 +75,7 @@ struct TrackListRow: View {
             canMoveUp: canMoveUp,
             canMoveDown: canMoveDown
         )
+        .rowSwipeActions(swipeActions)
     }
 
     @ViewBuilder
@@ -89,5 +92,37 @@ struct TrackListRow: View {
                 .frame(width: 48, height: 48)
                 .background(.thinMaterial, in: shape)
         }
+    }
+    
+    private var hasQueue: Bool {
+        !playback.userQueue.isEmpty
+    }
+    
+    private var swipeActions: [RowSwipeAction] {
+        var actions: [RowSwipeAction] = []
+        
+        if hasQueue {
+            actions.append(
+                RowSwipeAction(
+                    title: "Play Next",
+                    systemImage: "text.line.first.and.arrowtriangle.forward",
+                    tint: .blue
+                ) {
+                    Task { await playback.enqueue(track, at: .next) }
+                }
+            )
+        }
+        
+        actions.append(
+            RowSwipeAction(
+                title: "Add to Queue",
+                systemImage: "text.append",
+                tint: .orange
+            ) {
+                Task { await playback.enqueue(track, at: .last) }
+            }
+        )
+        
+        return actions
     }
 }

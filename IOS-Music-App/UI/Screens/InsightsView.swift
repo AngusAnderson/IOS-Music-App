@@ -97,7 +97,7 @@ struct InsightsView: View {
     }
 
     private var listeningSeconds: Double {
-        events.reduce(0) { $0 + $1.duration }
+        events.reduce(0) { $0 + $1.effectiveListenSeconds }
     }
 
     // MARK: - Body
