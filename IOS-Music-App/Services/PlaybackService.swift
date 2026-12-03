@@ -58,6 +58,9 @@ final class PlaybackService: ObservableObject {
             rawValue: UserDefaults.standard.string(forKey: "repeatSetting") ?? ""
         ) ?? .off
 
+    @Published private(set) var isArtistOnlyOn = false
+    @Published private(set) var artistOnlyName: String?
+
     @Published private(set) var userQueue: [QueuedSong] = []
     @Published private(set) var stagedCount = 0
     @Published private(set) var toastMessage: String?
@@ -65,6 +68,8 @@ final class PlaybackService: ObservableObject {
     @Published var errorMessage: String?
 
     private var canPlayCatalogCached = false
+
+    private var playlistSongs: [Song] = []
 
     private var stagedItems: [QueuedSong] = [] {
         didSet { stagedCount = stagedItems.count }
@@ -158,6 +163,11 @@ final class PlaybackService: ObservableObject {
             let startSong = startTrack.flatMap { start in
                 resolved.first { $0.track.id == start.id }?.song
             }
+
+            // NEW: remember the full list and leave artist-only mode
+            playlistSongs = resolved.map(\.song)
+            isArtistOnlyOn = false
+            artistOnlyName = nil
 
             player.queue = ApplicationMusicPlayer.Queue(
                 for: resolved.map(\.song),
@@ -266,6 +276,101 @@ final class PlaybackService: ObservableObject {
         player.state.repeatMode = repeatSetting.musicKitMode
     }
 
+    // MARK: - Artist only
+
+    private var currentSong: Song? {
+        if case let .song(song)? = player.queue.currentEntry?.item {
+            return song
+        }
+
+        return nil
+    }
+
+    func toggleArtistOnly() async {
+        guard !isLoading else { return }
+
+        errorMessage = nil
+
+        guard let current = currentSong else {
+            errorMessage = "Nothing is playing."
+            return
+        }
+
+        let turningOn = !isArtistOnlyOn
+        let songs: [Song]
+
+        if turningOn {
+            let artist = current.artistName
+            songs = playlistSongs.filter { $0.artistName == artist }
+
+            guard !songs.isEmpty else { return }
+
+            artistOnlyName = artist
+        } else {
+            songs = playlistSongs
+            artistOnlyName = nil
+        }
+
+        isArtistOnlyOn = turningOn
+        Haptics.toggle(isOn: turningOn)
+
+        await reshapeQueue(with: songs, current: current)
+
+        showToast(
+            turningOn
+                ? "Only \(current.artistName)"
+                : "Full queue restored"
+        )
+    }
+
+    private func reshapeQueue(with songs: [Song], current: Song) async {
+        guard
+            let currentEntry = player.queue.currentEntry,
+            let currentIndex = player.queue.entries.firstIndex(
+                where: { $0.id == currentEntry.id }
+            )
+        else {
+            return
+        }
+
+        removeStagedEntries()
+        stagedItems.removeAll()
+
+        let count = player.queue.entries.count
+
+        if currentIndex + 1 < count {
+            player.queue.entries.removeSubrange((currentIndex + 1)..<count)
+        }
+
+        if currentIndex > 0 {
+            player.queue.entries.removeSubrange(0..<currentIndex)
+        }
+
+        let currentPosition = songs.firstIndex { $0.id == current.id }
+            ?? songs.firstIndex {
+                $0.title == current.title && $0.artistName == current.artistName
+            }
+
+        let upcoming: [Song]
+
+        if let position = currentPosition {
+            upcoming = Array(songs[(position + 1)...]) + Array(songs[..<position])
+        } else {
+            upcoming = songs
+        }
+
+        if !upcoming.isEmpty {
+            do {
+                try await player.queue.insert(upcoming, position: .tail)
+            } catch {
+                print("[ArtistOnly] insert failed:", error)
+                errorMessage = error.localizedDescription
+            }
+        }
+
+        stageIfNeeded()
+    }
+    
     // MARK: - User queue
 
     enum QueuePosition {
@@ -294,6 +399,10 @@ final class PlaybackService: ObservableObject {
             }
 
             if player.queue.entries.isEmpty {
+                playlistSongs = [song]
+                isArtistOnlyOn = false
+                artistOnlyName = nil
+
                 player.queue = ApplicationMusicPlayer.Queue(for: [song])
                 resetUserQueue()
                 applyPlaybackModes()

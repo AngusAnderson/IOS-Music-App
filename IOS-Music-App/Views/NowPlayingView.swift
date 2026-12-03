@@ -103,11 +103,22 @@ struct NowPlayingView: View {
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                 }
+                .overlay(alignment: .bottom) {
+                    if let artist = playback.artistOnlyName {
+                        Text("Only \(artist)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .offset(y: 16)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: playback.artistOnlyName)
             }
 
             Spacer()
 
-            // Keeps the title centred.
             Color.clear.frame(width: 40, height: 40)
         }
         .padding(.top, Theme.Spacing.l)
@@ -213,7 +224,22 @@ struct NowPlayingView: View {
             }
 
             Spacer()
- 
+
+            GlassIconButton(
+                systemName: "music.mic",
+                label: playback.isArtistOnlyOn
+                    ? "Artist only on"
+                    : "Play only this artist",
+                size: 48
+            ) {
+                Task { await playback.toggleArtistOnly() }
+            }
+            .opacity(playback.isArtistOnlyOn ? 1 : 0.45)
+            .overlay(alignment: .bottom) { activeDot(playback.isArtistOnlyOn) }
+            .disabled(playback.isLoading)
+
+            Spacer()
+
             GlassIconButton(
                 systemName: playback.repeatSetting.systemImage,
                 label: playback.repeatSetting.label,
