@@ -21,9 +21,7 @@ struct LibraryView: View {
                     ScrollView {
                         LazyVStack(spacing: Theme.Spacing.s + 2) {
                             ForEach(rootNodes) { node in
-                                NavigationLink {
-                                    PlaylistDetailView(node: node)
-                                } label: {
+                                NavigationLink(value: node) {
                                     GlassFolderRow(title: node.name)
                                 }
                                 .buttonStyle(.plain)
@@ -39,6 +37,9 @@ struct LibraryView: View {
             }
             .background { AppBackground() }
             .navigationTitle("Your library")
+            .navigationDestination(for: PlaylistNode.self) { node in
+                PlaylistDetailView(node: node)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

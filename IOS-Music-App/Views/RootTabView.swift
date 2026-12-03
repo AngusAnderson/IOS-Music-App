@@ -28,6 +28,9 @@ struct RootTabView: View {
         .autoconnect()
 
     var body: some View {
+        
+        let _ = Self._printChanges()
+        
         Group {
             if #available(iOS 18, *) {
                 modernTabs

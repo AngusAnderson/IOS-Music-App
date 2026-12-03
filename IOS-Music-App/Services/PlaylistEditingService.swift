@@ -50,6 +50,7 @@ enum PlaylistEditingService {
         let originalIndex = node.sortIndex
 
         node.parent = destination
+        node.parentPinnedAt = nil
         node.sortIndex =
             (siblings.map(\.sortIndex).max() ?? -1) + 1
 

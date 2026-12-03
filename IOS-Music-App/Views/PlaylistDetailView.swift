@@ -15,6 +15,8 @@ struct PlaylistDetailView: View {
     @State private var showingAddSongsSheet = false
     @State private var isSyncing = false
     @State private var syncMessage: String?
+    @State private var showingSplitConfirm = false
+    @State private var splitMessage: String?
 
     @EnvironmentObject private var playback: PlaybackService
 
@@ -43,8 +45,13 @@ struct PlaylistDetailView: View {
     // MARK: - Body
 
     var body: some View {
-        let children = node.sortedChildren
+        // Uncomment to debug re-render loops:
+        // let _ = Self._printChanges()
+
+        let pinnedChildren = node.pinnedChildren
+        let otherChildren = node.unpinnedChildren
         let tracks = node.sortedTracks
+        let hasChildren = !pinnedChildren.isEmpty || !otherChildren.isEmpty
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.s + 2) {
@@ -55,10 +62,22 @@ struct PlaylistDetailView: View {
                     syncStatus
                 }
 
-                if !children.isEmpty {
-                    sectionTitle("Playlists")
+                if !pinnedChildren.isEmpty {
+                    pinnedSectionTitle
 
-                    ForEach(children) { child in
+                    ForEach(pinnedChildren) { child in
+                        childRow(child)
+                    }
+                }
+
+                if !otherChildren.isEmpty {
+                    sectionTitle("Playlists")
+                        .padding(
+                            .top,
+                            pinnedChildren.isEmpty ? 0 : Theme.Spacing.s
+                        )
+
+                    ForEach(otherChildren) { child in
                         childRow(child)
                     }
                 }
@@ -67,7 +86,7 @@ struct PlaylistDetailView: View {
                     songsSection(tracks)
                 }
 
-                if children.isEmpty && tracks.isEmpty {
+                if !hasChildren && tracks.isEmpty {
                     ContentUnavailableView(
                         "Empty Playlist",
                         systemImage: "music.note",
@@ -78,6 +97,7 @@ struct PlaylistDetailView: View {
             }
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.bottom, Theme.Spacing.l)
+            .animation(.default, value: pinnedChildren.map(\.id))
         }
         .background { AppBackground() }
         .navigationTitle(node.name)
@@ -109,6 +129,27 @@ struct PlaylistDetailView: View {
         } message: {
             Text(syncMessage ?? "")
         }
+        .confirmationDialog(
+            "Split into artist playlists?",
+            isPresented: $showingSplitConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Split by Artist") { splitByArtist() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Songs will move into a new playlist for each artist inside this playlist.")
+        }
+        .alert(
+            "Split Playlist",
+            isPresented: Binding(
+                get: { splitMessage != nil },
+                set: { if !$0 { splitMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { splitMessage = nil }
+        } message: {
+            Text(splitMessage ?? "")
+        }
     }
 
     // MARK: - Toolbar
@@ -134,6 +175,16 @@ struct PlaylistDetailView: View {
                 } label: {
                     Label("Add Songs", systemImage: "music.note")
                 }
+
+                Button {
+                    showingSplitConfirm = true
+                } label: {
+                    Label(
+                        "Split into Artist Playlists",
+                        systemImage: "person.2.crop.square.stack"
+                    )
+                }
+                .disabled(node.tracks.isEmpty)
 
                 Button {
                     togglePin()
@@ -163,6 +214,12 @@ struct PlaylistDetailView: View {
                     previewQueue()
                 } label: {
                     Label("Preview Queue (Debug)", systemImage: "list.number")
+                }
+
+                Button {
+                    dumpTree()
+                } label: {
+                    Label("Dump Tree (Debug)", systemImage: "ladybug")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -215,7 +272,7 @@ struct PlaylistDetailView: View {
         }
     }
 
-    // MARK: - Pinning
+    // MARK: - Pinning (Home)
 
     private var pinTitle: String {
         if node.isPinned { return "Unpin from Home" }
@@ -228,12 +285,44 @@ struct PlaylistDetailView: View {
         try? modelContext.save()
     }
 
-    // MARK: - Section title
+    // MARK: - Split by artist
+
+    private func splitByArtist() {
+        do {
+            let result = try PlaylistSplitService.splitByArtist(
+                node,
+                in: modelContext
+            )
+
+            Haptics.queued()
+            splitMessage = "Moved \(result.songsMoved) songs into "
+                + "\(result.playlistsCreated) new playlist(s)"
+                + (result.playlistsReused > 0
+                   ? " and \(result.playlistsReused) existing one(s)."
+                   : ".")
+        } catch {
+            splitMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Section titles
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.title3.weight(.semibold))
             .padding(.leading, Theme.Spacing.xs)
+    }
+
+    private var pinnedSectionTitle: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "pin.fill")
+                .font(.subheadline)
+                .foregroundStyle(Theme.accent)
+
+            Text("Pinned")
+                .font(.title3.weight(.semibold))
+        }
+        .padding(.leading, Theme.Spacing.xs)
     }
 
     // MARK: - Sync
@@ -352,9 +441,7 @@ struct PlaylistDetailView: View {
     // MARK: - Child playlist row
 
     private func childRow(_ child: PlaylistNode) -> some View {
-        NavigationLink {
-            PlaylistDetailView(node: child)
-        } label: {
+        NavigationLink(value: child) {
             GlassFolderRow(title: child.name)
         }
         .buttonStyle(.plain)
@@ -362,7 +449,7 @@ struct PlaylistDetailView: View {
         .playlistActions(for: child)
     }
 
-    // MARK: - Debug queue preview
+    // MARK: - Debug
 
     private func previewQueue() {
         let tracks = PlaylistTreeService.collectTracks(
@@ -372,6 +459,30 @@ struct PlaylistDetailView: View {
 
         for (index, track) in tracks.enumerated() {
             print("\(index + 1). \(track.title)")
+        }
+    }
+
+    private func dumpTree() {
+        let all = (try? modelContext.fetch(FetchDescriptor<PlaylistNode>())) ?? []
+
+        for n in all.sorted(by: { $0.name < $1.name }) {
+            var chain: [String] = []
+            var seen = Set<UUID>()
+            var cur: PlaylistNode? = n
+
+            while let c = cur, seen.insert(c.id).inserted {
+                chain.append(c.name)
+                cur = c.parent
+            }
+
+            print(
+                "\(n.name) | id \(n.id.uuidString.prefix(4))",
+                "| parent:", n.parent?.name ?? "nil",
+                "| children:", n.children.map(\.name),
+                "| tracks:", n.tracks.count,
+                "| path:", chain.reversed().joined(separator: " > "),
+                cur != nil ? "| ⚠️ CYCLE" : ""
+            )
         }
     }
 }

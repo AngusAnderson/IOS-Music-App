@@ -11,6 +11,7 @@ final class PlaylistNode {
     var appleMusicPlaylistID: String? = nil
     var lastSyncedAt: Date? = nil
     var pinnedAt: Date? = nil
+    var parentPinnedAt: Date? = nil
 
     var parent: PlaylistNode?
 
@@ -58,5 +59,22 @@ extension PlaylistNode {
 
     var isPinned: Bool {
         pinnedAt != nil
+    }
+
+    var isPinnedInParent: Bool {
+        parentPinnedAt != nil
+    }
+
+    var pinnedChildren: [PlaylistNode] {
+        sortedChildren
+            .filter { $0.parentPinnedAt != nil }
+            .sorted {
+                ($0.parentPinnedAt ?? .distantPast)
+                    < ($1.parentPinnedAt ?? .distantPast)
+            }
+    }
+
+    var unpinnedChildren: [PlaylistNode] {
+        sortedChildren.filter { $0.parentPinnedAt == nil }
     }
 }

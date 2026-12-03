@@ -64,6 +64,19 @@ private struct PlaylistActionsModifier: ViewModifier {
                 }
                 .disabled(!canMoveDown)
 
+                if let parent = node.parent {
+                    Button {
+                        togglePinInParent()
+                    } label: {
+                        Label(
+                            node.isPinnedInParent
+                                ? "Unpin from “\(parent.name)”"
+                                : "Pin to Top of “\(parent.name)”",
+                            systemImage: node.isPinnedInParent ? "pin.slash" : "pin"
+                        )
+                    }
+                }
+
                 Divider()
 
                 Button {
@@ -139,6 +152,18 @@ private struct PlaylistActionsModifier: ViewModifier {
                     direction: direction,
                     in: modelContext
                 )
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func togglePinInParent() {
+        node.parentPinnedAt = node.isPinnedInParent ? nil : .now
+
+        do {
+            try withAnimation {
+                try modelContext.save()
             }
         } catch {
             errorMessage = error.localizedDescription
