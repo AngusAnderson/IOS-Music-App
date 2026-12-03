@@ -10,6 +10,7 @@ final class PlaylistNode {
     var createdAt: Date
     var appleMusicPlaylistID: String? = nil
     var lastSyncedAt: Date? = nil
+    var pinnedAt: Date? = nil
 
     var parent: PlaylistNode?
 
@@ -49,5 +50,13 @@ final class PlaylistNode {
 
     var isSyncable: Bool {
         appleMusicPlaylistID != nil
+    }
+}
+
+extension PlaylistNode {
+    static let maxPinned = 4
+
+    var isPinned: Bool {
+        pinnedAt != nil
     }
 }

@@ -23,6 +23,8 @@ struct SettingsView: View {
     private var lastSynced: Date? {
         syncablePlaylists.compactMap(\.lastSyncedAt).max()
     }
+    
+    var showsDone = true
 
     var body: some View {
         NavigationStack {
@@ -98,12 +100,15 @@ struct SettingsView: View {
                 .listRowBackground(rowBackground)
             }
             .scrollContentBackground(.hidden)
+            .background { if !showsDone { AppBackground() } }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        dismiss()
+                if showsDone {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            dismiss()
+                        }
                     }
                 }
             }
