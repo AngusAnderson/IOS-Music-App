@@ -192,6 +192,18 @@ struct NowPlayingView: View {
             Spacer()
 
             GlassIconButton(
+                systemName: "shuffle",
+                label: playback.isShuffleOn ? "Shuffle on" : "Shuffle off",
+                size: 48
+            ) {
+                playback.toggleShuffle()
+            }
+            .opacity(playback.isShuffleOn ? 1 : 0.45)
+            .overlay(alignment: .bottom) { activeDot(playback.isShuffleOn) }
+
+            Spacer()
+
+            GlassIconButton(
                 systemName: "list.bullet",
                 label: "Queue",
                 size: 48
@@ -200,6 +212,30 @@ struct NowPlayingView: View {
             }
 
             Spacer()
+ 
+            GlassIconButton(
+                systemName: playback.repeatSetting.systemImage,
+                label: playback.repeatSetting.label,
+                size: 48
+            ) {
+                playback.cycleRepeat()
+            }
+            .opacity(playback.repeatSetting == .off ? 0.45 : 1)
+            .overlay(alignment: .bottom) {
+                activeDot(playback.repeatSetting != .off)
+            }
+
+            Spacer()
+        }
+    }
+
+    @ViewBuilder
+    private func activeDot(_ isActive: Bool) -> some View {
+        if isActive {
+            Circle()
+                .fill(Theme.accent)
+                .frame(width: 5, height: 5)
+                .offset(y: 8)
         }
     }
 }
