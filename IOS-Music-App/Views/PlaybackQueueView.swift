@@ -23,7 +23,8 @@ struct PlaybackQueueView: View {
             return []
         }
 
-        return Array(entries.dropFirst(currentIndex + 1))
+        let start = min(currentIndex + 1 + playback.stagedCount, entries.count)
+        return Array(entries.dropFirst(start))
     }
 
     private var isPlaying: Bool {
@@ -39,6 +40,10 @@ struct PlaybackQueueView: View {
                         playbackControls
                     } header: {
                         Text("Now Playing")
+                    }
+
+                    if !playback.userQueue.isEmpty {
+                        userQueueSection
                     }
 
                     Section {
@@ -97,6 +102,58 @@ struct PlaybackQueueView: View {
             }
         }
         .glassSheet()
+    }
+
+    // MARK: - User queue section
+
+    private var userQueueSection: some View {
+        Section {
+            ForEach(playback.userQueue) { item in
+                userQueueRow(item)
+            }
+        } header: {
+            HStack {
+                Text("Your Queue")
+
+                Spacer()
+
+                Button("Clear", role: .destructive) {
+                    playback.clearUserQueue()
+                }
+                .font(.subheadline)
+                .textCase(nil)
+            }
+        }
+    }
+
+    private func userQueueRow(_ item: QueuedSong) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        return HStack(spacing: Theme.Spacing.m) {
+            if let artwork = item.song.artwork {
+                ArtworkImage(artwork, width: 52, height: 52)
+                    .clipShape(shape)
+            } else {
+                Image(systemName: "music.note")
+                    .frame(width: 52, height: 52)
+                    .background(.thinMaterial, in: shape)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.song.title)
+                    .font(.subheadline)
+                    .lineLimit(2)
+
+                Text(item.song.artistName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.clear)
     }
 
     // MARK: - Playback controls

@@ -8,6 +8,7 @@ final class PlayEvent {
     var artistName: String
     var musicItemID: String?
     var duration: Double
+    var listenedSeconds: Double?
     var playedAt: Date
 
     init(
@@ -15,6 +16,7 @@ final class PlayEvent {
         artistName: String,
         musicItemID: String? = nil,
         duration: Double = 0,
+        listenedSeconds: Double? = nil,
         playedAt: Date = .now
     ) {
         self.id = UUID()
@@ -22,6 +24,11 @@ final class PlayEvent {
         self.artistName = artistName
         self.musicItemID = musicItemID
         self.duration = duration
+        self.listenedSeconds = listenedSeconds
         self.playedAt = playedAt
+    }
+
+    var effectiveListenSeconds: Double {
+        listenedSeconds ?? duration
     }
 }

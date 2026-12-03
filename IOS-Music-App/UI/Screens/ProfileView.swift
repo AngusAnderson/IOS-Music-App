@@ -27,7 +27,7 @@ struct ProfileView: View {
     private var totalPlays: Int { events.count }
 
     private var listeningSeconds: Double {
-        events.reduce(0) { $0 + $1.duration }
+        events.reduce(0) { $0 + $1.effectiveListenSeconds }
     }
 
     private var artistCounts: [(name: String, plays: Int)] {

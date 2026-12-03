@@ -40,6 +40,8 @@ struct PlaylistDetailView: View {
         !node.isPinned && pinnedNodes.count >= PlaylistNode.maxPinned
     }
 
+    // MARK: - Body
+
     var body: some View {
         let children = node.sortedChildren
         let tracks = node.sortedTracks
@@ -62,22 +64,7 @@ struct PlaylistDetailView: View {
                 }
 
                 if !tracks.isEmpty {
-                    sectionTitle("Songs")
-                        .padding(.top, Theme.Spacing.s)
-
-                    ForEach(
-                        Array(tracks.enumerated()),
-                        id: \.element.id
-                    ) { index, track in
-                        TrackListRow(
-                            track: track,
-                            canMoveUp: index > 0,
-                            canMoveDown: index < tracks.count - 1,
-                            onPlay: {
-                                play(startingAt: track)
-                            }
-                        )
-                    }
+                    songsSection(tracks)
                 }
 
                 if children.isEmpty && tracks.isEmpty {
@@ -95,66 +82,13 @@ struct PlaylistDetailView: View {
         .background { AppBackground() }
         .navigationTitle(node.name)
         .navigationBarTitleDisplayMode(.large)
+        .overlay(alignment: .bottom) { toastOverlay }
         .task {
             if let playlistID = node.appleMusicPlaylistID {
                 await ArtworkCache.shared.warm(playlistID: playlistID)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showPlaylistEditorSheet = true
-                    } label: {
-                        Label("New Playlist", systemImage: "plus")
-                    }
-
-                    Button {
-                        showingRenameSheet = true
-                    } label: {
-                        Label("Rename Playlist", systemImage: "pencil")
-                    }
-
-                    Button {
-                        showingAddSongsSheet = true
-                    } label: {
-                        Label("Add Songs", systemImage: "music.note")
-                    }
-
-                    Button {
-                        togglePin()
-                    } label: {
-                        Label(
-                            pinTitle,
-                            systemImage: node.isPinned ? "pin.slash" : "pin"
-                        )
-                    }
-                    .disabled(pinLimitReached)
-
-                    if node.isSyncable {
-                        Button {
-                            Task { await syncWithAppleMusic() }
-                        } label: {
-                            Label(
-                                "Sync with Apple Music",
-                                systemImage: "arrow.triangle.2.circlepath"
-                            )
-                        }
-                        .disabled(isSyncing)
-                    }
-
-                    Divider()
-
-                    Button {
-                        previewQueue()
-                    } label: {
-                        Label("Preview Queue (Debug)", systemImage: "list.number")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
+        .toolbar { toolbarContent }
         .sheet(isPresented: $showPlaylistEditorSheet) {
             PlaylistEditorSheet(parent: node)
         }
@@ -174,6 +108,110 @@ struct PlaylistDetailView: View {
             Button("OK", role: .cancel) { syncMessage = nil }
         } message: {
             Text(syncMessage ?? "")
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button {
+                    showPlaylistEditorSheet = true
+                } label: {
+                    Label("New Playlist", systemImage: "plus")
+                }
+
+                Button {
+                    showingRenameSheet = true
+                } label: {
+                    Label("Rename Playlist", systemImage: "pencil")
+                }
+
+                Button {
+                    showingAddSongsSheet = true
+                } label: {
+                    Label("Add Songs", systemImage: "music.note")
+                }
+
+                Button {
+                    togglePin()
+                } label: {
+                    Label(
+                        pinTitle,
+                        systemImage: node.isPinned ? "pin.slash" : "pin"
+                    )
+                }
+                .disabled(pinLimitReached)
+
+                if node.isSyncable {
+                    Button {
+                        Task { await syncWithAppleMusic() }
+                    } label: {
+                        Label(
+                            "Sync with Apple Music",
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                    }
+                    .disabled(isSyncing)
+                }
+
+                Divider()
+
+                Button {
+                    previewQueue()
+                } label: {
+                    Label("Preview Queue (Debug)", systemImage: "list.number")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+    }
+
+    // MARK: - Songs section
+
+    @ViewBuilder
+    private func songsSection(_ tracks: [PlaylistTrack]) -> some View {
+        sectionTitle("Songs")
+            .padding(.top, Theme.Spacing.s)
+
+        ForEach(indexedTracks(tracks), id: \.track.id) { item in
+            songRow(item, total: tracks.count)
+        }
+    }
+
+    private func indexedTracks(
+        _ tracks: [PlaylistTrack]
+    ) -> [(index: Int, track: PlaylistTrack)] {
+        tracks.enumerated().map { (index: $0.offset, track: $0.element) }
+    }
+
+    private func songRow(
+        _ item: (index: Int, track: PlaylistTrack),
+        total: Int
+    ) -> some View {
+        TrackListRow(
+            track: item.track,
+            canMoveUp: item.index > 0,
+            canMoveDown: item.index < total - 1,
+            onPlay: { play(startingAt: item.track) }
+        )
+    }
+
+    // MARK: - Toast
+
+    @ViewBuilder
+    private var toastOverlay: some View {
+        if let message = playback.toastMessage {
+            Text(message)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.thinMaterial, in: Capsule())
+                .padding(.bottom, Theme.Spacing.l)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 

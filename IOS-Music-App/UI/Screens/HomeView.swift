@@ -76,6 +76,14 @@ struct HomeView: View {
             .prefix(5)
             .map { $0 }
     }
+    
+    private var todayEvents: [PlayEvent] {
+        events.filter { Calendar.current.isDateInToday($0.playedAt) }
+    }
+
+    private var todaySeconds: Double {
+        todayEvents.reduce(0) { $0 + $1.effectiveListenSeconds }
+    }
 
     // MARK: - Body
 
@@ -83,6 +91,8 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                    todayCard
+
                     if !recentDistinct.isEmpty {
                         jumpBackIn
                     }
@@ -214,6 +224,47 @@ struct HomeView: View {
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text).font(.title3.weight(.semibold))
+    }
+    
+    private var todayCard: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "headphones")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .background(.ultraThinMaterial, in: Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Listened today")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text(formattedListening(todaySeconds))
+                    .font(.title2.weight(.semibold))
+                    .contentTransition(.numericText())
+            }
+
+            Spacer()
+
+            Text("\(todayEvents.count) songs")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(Theme.Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            .thinMaterial,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+    }
+
+    private func formattedListening(_ seconds: Double) -> String {
+        let total = Int(seconds)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        if minutes > 0 { return "\(minutes)m" }
+        return "\(total)s"
     }
 
     // MARK: - Playback
