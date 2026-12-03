@@ -76,6 +76,7 @@ struct NowPlayingView: View {
             PlaybackQueueView()
                 .environmentObject(playback)
         }
+        .onAppear { Haptics.prepare() }
     }
 
     // MARK: - Header
