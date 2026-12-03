@@ -2,11 +2,53 @@ import Foundation
 import Combine
 import MusicKit
 
+// MARK: - Repeat setting
+
+enum RepeatSetting: String, CaseIterable {
+    case off, all, one
+
+    var next: RepeatSetting {
+        switch self {
+        case .off: return .all
+        case .all: return .one
+        case .one: return .off
+        }
+    }
+
+    var musicKitMode: MusicPlayer.RepeatMode {
+        switch self {
+        case .off: return .none
+        case .all: return .all
+        case .one: return .one
+        }
+    }
+
+    var systemImage: String {
+        self == .one ? "repeat.1" : "repeat"
+    }
+
+    var label: String {
+        switch self {
+        case .off: return "Repeat off"
+        case .all: return "Repeat all"
+        case .one: return "Repeat one"
+        }
+    }
+}
+
 @MainActor
 final class PlaybackService: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var skippedTrackCount = 0
     @Published private(set) var activePlaylistName: String?
+
+    @Published private(set) var isShuffleOn: Bool =
+        UserDefaults.standard.bool(forKey: "shuffleEnabled")
+
+    @Published private(set) var repeatSetting: RepeatSetting =
+        RepeatSetting(
+            rawValue: UserDefaults.standard.string(forKey: "repeatSetting") ?? ""
+        ) ?? .off
 
     @Published var errorMessage: String?
 
@@ -87,8 +129,7 @@ final class PlaybackService: ObservableObject {
                 startingAt: startSong
             )
 
-            player.state.shuffleMode = .off
-            player.state.repeatMode = .none
+            applyPlaybackModes()
 
             activePlaylistName = node.name
 
@@ -160,6 +201,25 @@ final class PlaybackService: ObservableObject {
         }
     }
 
+    // MARK: - Shuffle & Repeat (new)
+
+    private func applyPlaybackModes() {
+        player.state.shuffleMode = isShuffleOn ? .songs : .off
+        player.state.repeatMode = repeatSetting.musicKitMode
+    }
+
+    func toggleShuffle() {
+        isShuffleOn.toggle()
+        UserDefaults.standard.set(isShuffleOn, forKey: "shuffleEnabled")
+        player.state.shuffleMode = isShuffleOn ? .songs : .off
+    }
+
+    func cycleRepeat() {
+        repeatSetting = repeatSetting.next
+        UserDefaults.standard.set(repeatSetting.rawValue, forKey: "repeatSetting")
+        player.state.repeatMode = repeatSetting.musicKitMode
+    }
+
     // MARK: - Access
 
     private func checkPlaybackAccess() async throws {
@@ -190,7 +250,6 @@ final class PlaybackService: ObservableObject {
 
     // MARK: - Resolving songs
 
-    /// Looks songs up in memory first, then the network. Keyed by saved music item ID.
     private func resolveSongMap(
         for tracks: [PlaylistTrack]
     ) async throws -> [String: Song] {
