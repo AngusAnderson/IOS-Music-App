@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import MusicKit
+import SwiftData
 
 // MARK: - Repeat setting
 
@@ -49,6 +50,8 @@ final class PlaybackService: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var skippedTrackCount = 0
     @Published private(set) var activePlaylistName: String?
+    
+    static let shared = PlaybackService()
 
     @Published private(set) var isShuffleOn: Bool =
         UserDefaults.standard.bool(forKey: "shuffleEnabled")
@@ -676,6 +679,26 @@ final class PlaybackService: ObservableObject {
                     stillMissing.append(track)
                 }
             }
+            
+            if !stillMissing.isEmpty {
+                let extraIDs = importedPlaylistIDs().subtracting(playlistIDs)
+
+                for id in extraIDs {
+                    await cache.warm(playlistID: id)
+                }
+
+                var unresolved: [PlaylistTrack] = []
+
+                for track in stillMissing {
+                    if let raw = track.musicItemID, let song = cache.song(for: raw) {
+                        found[raw] = song
+                    } else {
+                        unresolved.append(track)
+                    }
+                }
+
+                stillMissing = unresolved
+            }
 
             if !stillMissing.isEmpty {
                 print("[Play] falling back for", stillMissing.count, "song(s)")
@@ -698,6 +721,16 @@ final class PlaybackService: ObservableObject {
         }
 
         return found
+    }
+    
+    private func importedPlaylistIDs() -> Set<String> {
+        let descriptor = FetchDescriptor<PlaylistNode>(
+            predicate: #Predicate { $0.appleMusicPlaylistID != nil }
+        )
+
+        let nodes = (try? AppContainer.shared.mainContext.fetch(descriptor)) ?? []
+
+        return Set(nodes.compactMap { $0.appleMusicPlaylistID })
     }
 
     private func fetchSongsByID(
