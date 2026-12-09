@@ -16,6 +16,7 @@ struct PlaylistDetailView: View {
     @State private var isSyncing = false
     @State private var syncMessage: String?
     @State private var showingSplitConfirm = false
+    @State private var showingAlbumSplitConfirm = false
     @State private var splitMessage: String?
 
     @EnvironmentObject private var playback: PlaybackService
@@ -139,6 +140,18 @@ struct PlaylistDetailView: View {
         } message: {
             Text("Songs will move into a new playlist for each artist inside this playlist.")
         }
+        .confirmationDialog(
+            "Split into album playlists?",
+            isPresented: $showingAlbumSplitConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Split by Album") {
+                Task { await splitByAlbum() }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Songs will move into a new playlist for each album inside this playlist.")
+        }
         .alert(
             "Split Playlist",
             isPresented: Binding(
@@ -176,15 +189,26 @@ struct PlaylistDetailView: View {
                     Label("Add Songs", systemImage: "music.note")
                 }
 
-                Button {
-                    showingSplitConfirm = true
-                } label: {
-                    Label(
-                        "Split into Artist Playlists",
-                        systemImage: "person.2.crop.square.stack"
-                    )
+                if PlaylistSplitService.hasSingleArtist(node) {
+                    Button {
+                        showingAlbumSplitConfirm = true
+                    } label: {
+                        Label(
+                            "Split into Album Playlists",
+                            systemImage: "square.stack"
+                        )
+                    }
+                } else {
+                    Button {
+                        showingSplitConfirm = true
+                    } label: {
+                        Label(
+                            "Split into Artist Playlists",
+                            systemImage: "person.2.crop.square.stack"
+                        )
+                    }
+                    .disabled(node.tracks.isEmpty)
                 }
-                .disabled(node.tracks.isEmpty)
 
                 Button {
                     togglePin()
@@ -285,7 +309,7 @@ struct PlaylistDetailView: View {
         try? modelContext.save()
     }
 
-    // MARK: - Split by artist
+    // MARK: - Splitting
 
     private func splitByArtist() {
         do {
@@ -297,6 +321,24 @@ struct PlaylistDetailView: View {
             Haptics.queued()
             splitMessage = "Moved \(result.songsMoved) songs into "
                 + "\(result.playlistsCreated) new playlist(s)"
+                + (result.playlistsReused > 0
+                   ? " and \(result.playlistsReused) existing one(s)."
+                   : ".")
+        } catch {
+            splitMessage = error.localizedDescription
+        }
+    }
+
+    private func splitByAlbum() async {
+        do {
+            let result = try await PlaylistSplitService.splitByAlbum(
+                node,
+                in: modelContext
+            )
+
+            Haptics.queued()
+            splitMessage = "Moved \(result.songsMoved) songs into "
+                + "\(result.playlistsCreated) new album playlist(s)"
                 + (result.playlistsReused > 0
                    ? " and \(result.playlistsReused) existing one(s)."
                    : ".")

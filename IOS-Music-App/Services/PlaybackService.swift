@@ -69,6 +69,20 @@ final class PlaybackService: ObservableObject {
     @Published private(set) var toastMessage: String?
 
     @Published var errorMessage: String?
+    
+    @Published private(set) var activeFilter: QueueFilter = .none
+    @Published private(set) var sleepTimerEndsAt: Date?
+    @Published private(set) var sleepAtEndOfSong = false
+
+    private var resolvedPairs: [(track: PlaylistTrack, song: Song)] = []
+    private var queueIsPreShuffled = false
+    private var sleepTask: Task<Void, Never>?
+
+    private var shuffleStyle: ShuffleStyle {
+        ShuffleStyle(
+            rawValue: UserDefaults.standard.string(forKey: ShuffleStyle.storageKey) ?? ""
+        ) ?? .standard
+    }
 
     private var canPlayCatalogCached = false
 

@@ -14,6 +14,7 @@ final class PlaylistTrack {
 
     var title: String
     var artistName: String
+    var albumTitle: String? = nil
     var sortIndex: Int
 
     var musicItemID: String?
@@ -29,11 +30,13 @@ final class PlaylistTrack {
         sortIndex: Int = 0,
         musicItemID: String? = nil,
         source: MusicReferenceSource = .sample,
-        isFromAppleMusic: Bool = false
+        isFromAppleMusic: Bool = false,
+        albumTitle: String? = nil
     ) {
         self.id = UUID()
         self.title = title
         self.artistName = artistName
+        self.albumTitle = albumTitle
         self.sortIndex = sortIndex
         self.musicItemID = musicItemID
         self.sourceRawValue = source.rawValue

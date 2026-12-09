@@ -69,7 +69,8 @@ struct PlaylistImportService {
                 sortIndex: insertedTracks.count,
                 musicItemID: song.id.rawValue,
                 source: .library,
-                isFromAppleMusic: true
+                isFromAppleMusic: true,
+                albumTitle: song.albumTitle
             )
 
             context.insert(track)
@@ -122,7 +123,9 @@ struct PlaylistImportService {
 
         let remoteSongs = try await loadSongs(for: remote).songs
 
-        let allLocal = node.sortedTracks
+        let nested = Self.ownedDescendantTracks(of: node)
+        let allLocal = nested + node.sortedTracks
+
         let managed: [PlaylistTrack]
         let localOnly: [PlaylistTrack]
 
@@ -140,10 +143,18 @@ struct PlaylistImportService {
             pool[id, default: []].append(track)
         }
 
+        var folders: [String: PlaylistNode] = [:]
+        for child in node.sortedChildren where child.appleMusicPlaylistID == nil {
+            let key = child.name.lowercased()
+            if folders[key] == nil {
+                folders[key] = child
+            }
+        }
+
+        var nextIndexes: [UUID: Int] = [:]
         var ordered: [PlaylistTrack] = []
         var added = 0
         var updated = 0
-        var created: [PlaylistTrack] = []
 
         for song in remoteSongs {
             let id = song.id.rawValue
@@ -160,21 +171,39 @@ struct PlaylistImportService {
                     track.artistName = song.artistName
                     updated += 1
                 }
+                if let album = song.albumTitle, track.albumTitle != album {
+                    track.albumTitle = album
+                }
 
                 track.isFromAppleMusic = true
                 ordered.append(track)
             } else {
+                let artistKey = song.artistName
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+
+                let target = folders[artistKey] ?? node
+
                 let track = PlaylistTrack(
                     title: song.title,
                     artistName: song.artistName,
                     musicItemID: id,
                     source: .library,
-                    isFromAppleMusic: true
+                    isFromAppleMusic: true,
+                    albumTitle: song.albumTitle
                 )
 
                 context.insert(track)
-                track.playlist = node
-                created.append(track)
+
+                if target !== node {
+                    let next = nextIndexes[target.id]
+                        ?? ((target.tracks.map(\.sortIndex).max() ?? -1) + 1)
+
+                    track.sortIndex = next
+                    nextIndexes[target.id] = next + 1
+                }
+
+                track.playlist = target
                 ordered.append(track)
                 added += 1
             }
@@ -189,9 +218,9 @@ struct PlaylistImportService {
             removed += 1
         }
 
-        let finalOrder = ordered + localOnly
+        let direct = (ordered + localOnly).filter { $0.playlist === node }
 
-        for (index, track) in finalOrder.enumerated() {
+        for (index, track) in direct.enumerated() {
             if track.sortIndex != index {
                 track.sortIndex = index
             }
@@ -210,10 +239,23 @@ struct PlaylistImportService {
             added: added,
             removed: removed,
             updated: updated,
-            total: finalOrder.count
+            total: ordered.count + localOnly.count
         )
     }
-    
+
+    private static func ownedDescendantTracks(
+        of node: PlaylistNode
+    ) -> [PlaylistTrack] {
+        var result: [PlaylistTrack] = []
+
+        for child in node.sortedChildren where child.appleMusicPlaylistID == nil {
+            result.append(contentsOf: child.sortedTracks)
+            result.append(contentsOf: ownedDescendantTracks(of: child))
+        }
+
+        return result
+    }
+
     struct SyncAllResult {
         let playlistsSynced: Int
         let added: Int
@@ -223,7 +265,7 @@ struct PlaylistImportService {
 
         var hasChanges: Bool { added > 0 || removed > 0 || updated > 0 }
     }
-    
+
     func syncAll(
         in context: ModelContext,
         progress: ((Int, Int) -> Void)? = nil
