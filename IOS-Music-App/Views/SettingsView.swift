@@ -7,7 +7,10 @@ struct SettingsView: View {
 
     @AppStorage(PlaybackTraversal.storageKey)
     private var selectedTraversal: PlaybackTraversal = .depthFirst
-    
+
+    @AppStorage(ShuffleStyle.storageKey)
+    private var shuffleStyle: ShuffleStyle = .standard
+
     @AppStorage(AppSettings.dynamicBackgroundKey)
     private var dynamicBackground = true
 
@@ -23,12 +26,13 @@ struct SettingsView: View {
     private var lastSynced: Date? {
         syncablePlaylists.compactMap(\.lastSyncedAt).max()
     }
-    
+
     var showsDone = true
 
     var body: some View {
         NavigationStack {
             Form {
+                // MARK: Playback order
                 Section {
                     Picker(
                         "Traversal",
@@ -54,7 +58,27 @@ struct SettingsView: View {
                     )
                 }
                 .listRowBackground(rowBackground)
-                
+
+                // MARK: Shuffle
+                Section {
+                    Picker(
+                        "Folder shuffle",
+                        selection: $shuffleStyle
+                    ) {
+                        ForEach(ShuffleStyle.allCases) { style in
+                            Text(style.title)
+                                .tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Shuffle")
+                } footer: {
+                    Text(shuffleFooter)
+                }
+                .listRowBackground(rowBackground)
+
+                // MARK: Appearance
                 Section {
                     Toggle(
                         "Match Album Colours",
@@ -67,6 +91,7 @@ struct SettingsView: View {
                 }
                 .glassRows()
 
+                // MARK: Apple Music
                 Section {
                     Button {
                         Task { await syncEverything() }
@@ -96,6 +121,23 @@ struct SettingsView: View {
                     Text("Apple Music")
                 } footer: {
                     Text(syncFooter)
+                }
+                .listRowBackground(rowBackground)
+
+                // MARK: Library tools
+                Section {
+                    NavigationLink {
+                        DuplicatesView()
+                    } label: {
+                        Label(
+                            "Find Duplicates",
+                            systemImage: "square.on.square"
+                        )
+                    }
+                } header: {
+                    Text("Library")
+                } footer: {
+                    Text("Find songs that appear more than once, then delete or move them in bulk. You can undo afterwards.")
                 }
                 .listRowBackground(rowBackground)
             }
@@ -129,6 +171,15 @@ struct SettingsView: View {
 
     private var rowBackground: some View {
         Rectangle().fill(.thinMaterial)
+    }
+
+    private var shuffleFooter: String {
+        switch shuffleStyle {
+        case .standard:
+            return "Shuffles every song in the playlist and its folders together."
+        case .balanced:
+            return "Gives every sub-playlist an equal chance, so a small folder isn't drowned out by a big one. Applies when you start a playlist that has folders with shuffle on."
+        }
     }
 
     private var syncFooter: String {

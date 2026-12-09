@@ -136,10 +136,14 @@ final class PlaybackService: ObservableObject {
             try await checkPlaybackAccess()
             print("[Play] access ok")
 
-            let allTracks = PlaylistTreeService.collectTracks(
-                from: node,
-                traversal: traversal
-            )
+            let useBalanced = isShuffleOn
+                && shuffleStyle == .balanced
+                && startTrack == nil
+                && !node.children.isEmpty
+
+            let allTracks = useBalanced
+                ? PlaylistOrdering.balanced(from: node)
+                : PlaylistTreeService.collectTracks(from: node, traversal: traversal)
 
             guard !allTracks.isEmpty else {
                 throw PlaybackError.emptyPlaylist
@@ -181,8 +185,10 @@ final class PlaybackService: ObservableObject {
                 resolved.first { $0.track.id == start.id }?.song
             }
 
-            // NEW: remember the full list and leave artist-only mode
             playlistSongs = resolved.map(\.song)
+            resolvedPairs = resolved
+            activeFilter = .none
+            queueIsPreShuffled = useBalanced
             isArtistOnlyOn = false
             artistOnlyName = nil
 
@@ -270,7 +276,7 @@ final class PlaybackService: ObservableObject {
     // MARK: - Shuffle & Repeat
 
     private func applyPlaybackModes() {
-        player.state.shuffleMode = isShuffleOn ? .songs : .off
+        player.state.shuffleMode = (isShuffleOn && !queueIsPreShuffled) ? .songs : .off
         player.state.repeatMode = repeatSetting.musicKitMode
     }
 
@@ -281,6 +287,7 @@ final class PlaybackService: ObservableObject {
         isShuffleOn.toggle()
         Haptics.toggle(isOn: isShuffleOn)
         UserDefaults.standard.set(isShuffleOn, forKey: "shuffleEnabled")
+        queueIsPreShuffled = false
         player.state.shuffleMode = isShuffleOn ? .songs : .off
 
         stageIfNeeded()
@@ -329,6 +336,7 @@ final class PlaybackService: ObservableObject {
         }
 
         isArtistOnlyOn = turningOn
+        activeFilter = turningOn ? .artist : .none
         Haptics.toggle(isOn: turningOn)
 
         await reshapeQueue(with: songs, current: current)
@@ -388,6 +396,175 @@ final class PlaybackService: ObservableObject {
         stageIfNeeded()
     }
     
+    // MARK: - Queue filters
+
+    func setFilter(_ filter: QueueFilter) async {
+        if filter == .artist {
+            await toggleArtistOnly()
+            return
+        }
+
+        guard !isLoading else { return }
+
+        errorMessage = nil
+
+        guard let current = currentSong else {
+            errorMessage = "Nothing is playing."
+            return
+        }
+
+        let target: QueueFilter =
+            (filter == activeFilter || filter == .none) ? .none : filter
+
+        var songs = playlistSongs
+        var message = "Full queue restored"
+
+        switch target {
+        case .none, .artist:
+            break
+
+        case .folder:
+            guard let owner = resolvedPairs
+                .first(where: { $0.song.id == current.id })?
+                .track.playlist
+            else {
+                showToast("This song isn't from a playlist")
+                return
+            }
+
+            songs = resolvedPairs
+                .filter { $0.track.playlist?.id == owner.id }
+                .map(\.song)
+            message = "Only \(owner.name)"
+
+        case .unplayed:
+            let recent = recentlyPlayedIDs(days: 7)
+
+            songs = resolvedPairs
+                .filter {
+                    $0.song.id == current.id
+                        || !recent.contains($0.song.id.rawValue)
+                }
+                .map(\.song)
+            message = "Skipping songs played this week"
+
+        case .often:
+            let counts = playCounts()
+
+            songs = resolvedPairs
+                .filter {
+                    $0.song.id == current.id
+                        || (counts[$0.song.id.rawValue] ?? 0) >= 3
+                }
+                .map(\.song)
+            message = "Songs you play often"
+        }
+
+        guard songs.count > 1 || target == .none else {
+            showToast("Nothing else matches")
+            Haptics.error()
+            return
+        }
+
+        activeFilter = target
+        isArtistOnlyOn = false
+        artistOnlyName = nil
+
+        Haptics.toggle(isOn: target != .none)
+
+        await reshapeQueue(with: songs, current: current)
+        showToast(message)
+    }
+
+    private func listenedEvents() -> [PlayEvent] {
+        let all = (try? AppContainer.shared.mainContext.fetch(
+            FetchDescriptor<PlayEvent>()
+        )) ?? []
+
+        return all.filter { $0.effectiveListenSeconds >= 30 }
+    }
+
+    private func recentlyPlayedIDs(days: Int) -> Set<String> {
+        guard let cutoff = Calendar.current.date(
+            byAdding: .day, value: -days, to: .now
+        ) else {
+            return []
+        }
+
+        return Set(
+            listenedEvents()
+                .filter { $0.playedAt >= cutoff }
+                .compactMap(\.musicItemID)
+        )
+    }
+
+    private func playCounts() -> [String: Int] {
+        listenedEvents().reduce(into: [:]) { result, event in
+            if let id = event.musicItemID {
+                result[id, default: 0] += 1
+            }
+        }
+    }
+
+    // MARK: - Sleep timer
+
+    func startSleepTimer(minutes: Int) {
+        cancelSleepTimer(silently: true)
+
+        let seconds = Double(minutes) * 60
+        sleepTimerEndsAt = Date().addingTimeInterval(seconds)
+
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.finishSleepTimer()
+        }
+
+        Haptics.queued()
+        showToast("Sleep timer: \(minutes) min")
+    }
+
+    func sleepAfterCurrentSong() {
+        guard let startID = player.queue.currentEntry?.id else { return }
+
+        cancelSleepTimer(silently: true)
+        sleepAtEndOfSong = true
+
+        sleepTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+
+                guard let self, !Task.isCancelled else { return }
+
+                if self.player.queue.currentEntry?.id != startID {
+                    self.finishSleepTimer()
+                    return
+                }
+            }
+        }
+
+        Haptics.queued()
+        showToast("Stopping after this song")
+    }
+
+    func cancelSleepTimer(silently: Bool = false) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimerEndsAt = nil
+        sleepAtEndOfSong = false
+
+        if !silently {
+            showToast("Sleep timer cancelled")
+        }
+    }
+
+    private func finishSleepTimer() {
+        player.pause()
+        sleepTask = nil
+        sleepTimerEndsAt = nil
+        sleepAtEndOfSong = false
+    }
+    
     // MARK: - User queue
 
     enum QueuePosition {
@@ -419,6 +596,9 @@ final class PlaybackService: ObservableObject {
                 playlistSongs = [song]
                 isArtistOnlyOn = false
                 artistOnlyName = nil
+                resolvedPairs = [(track, song)]
+                activeFilter = .none
+                queueIsPreShuffled = false
 
                 player.queue = ApplicationMusicPlayer.Queue(for: [song])
                 resetUserQueue()

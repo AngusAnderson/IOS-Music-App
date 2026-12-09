@@ -195,6 +195,18 @@ final class CarPlaySceneDelegate: UIResponder,
 
     private func reloadBrowse() {
         var sections: [CPListSection] = []
+        
+        let recent = recentTracks(limit: CPMaximumNumberOfGridImages)
+
+        if !recent.isEmpty {
+            sections.append(
+                CPListSection(
+                    items: [recentRow(recent)],
+                    header: "Recently Played",
+                    sectionIndexTitle: nil
+                )
+            )
+        }
 
         let pinned = fetchPinned()
         let roots = fetchRoots()
@@ -614,5 +626,80 @@ final class CarPlaySceneDelegate: UIResponder,
             animated: true,
             completion: nil
         )
+    }
+    
+    private func recentTracks(limit: Int) -> [PlaylistTrack] {
+        var descriptor = FetchDescriptor<PlayEvent>(
+            sortBy: [SortDescriptor(\.playedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 60
+
+        let events = (try? context.fetch(descriptor)) ?? []
+
+        var seen = Set<String>()
+        var result: [PlaylistTrack] = []
+
+        for event in events {
+            let key = "\(event.title)|\(event.artistName)"
+
+            guard
+                seen.insert(key).inserted,
+                let track = localTrack(for: event, in: context),
+                track.playlist != nil
+            else {
+                continue
+            }
+
+            result.append(track)
+
+            if result.count == limit { break }
+        }
+
+        return result
+    }
+
+    private func recentRow(_ tracks: [PlaylistTrack]) -> CPListImageRowItem {
+        let limited = Array(tracks.prefix(CPMaximumNumberOfGridImages))
+
+        let elements = limited.map { track -> CPListImageRowItemRowElement in
+            let artwork = ArtworkCache.shared.artwork(for: track)
+            let cached = artwork.flatMap {
+                CarPlayArtworkLoader.shared.cachedImage(for: $0)
+            }
+
+            if let artwork, cached == nil {
+                Task { @MainActor in
+                    if await CarPlayArtworkLoader.shared.image(for: artwork) != nil {
+                        scheduleBrowseReload()
+                    }
+                }
+            }
+
+            return CPListImageRowItemRowElement(
+                image: cached ?? placeholder(symbol: "music.note"),
+                title: track.title,
+                subtitle: track.artistName
+            )
+        }
+
+        let row = CPListImageRowItem(
+            text: nil,
+            elements: elements,
+            allowsMultipleLines: true
+        )
+
+        row.listImageRowHandler = { [weak self] _, index, completion in
+            Task { @MainActor in
+                if let self,
+                   index < limited.count,
+                   let node = limited[index].playlist {
+                    await self.start(node, shuffled: false, startingAt: limited[index])
+                }
+
+                completion()
+            }
+        }
+
+        return row
     }
 }

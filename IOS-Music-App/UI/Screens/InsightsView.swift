@@ -24,6 +24,12 @@ private struct DayCount: Identifiable {
     var id: Date { date }
 }
 
+private struct WeekHours: Identifiable {
+    let weekStart: Date
+    let hours: Double
+    var id: Date { weekStart }
+}
+
 private struct HourCount: Identifiable {
     let hour: Int
     let plays: Int
@@ -35,6 +41,8 @@ struct InsightsView: View {
     private var allEvents: [PlayEvent]
 
     @State private var range: InsightRange = .week
+    
+    @Query private var allTracks: [PlaylistTrack]
 
     // MARK: - Derived data
 
@@ -49,6 +57,123 @@ struct InsightsView: View {
         }
 
         return allEvents.filter { $0.playedAt >= cutoff }
+    }
+    
+    private var topPlaylists: [(name: String, plays: Int)] {
+        var owner: [String: String] = [:]
+
+        for track in allTracks {
+            if let id = track.musicItemID,
+               let name = track.playlist?.name,
+               owner[id] == nil {
+                owner[id] = name
+            }
+        }
+
+        var counts: [String: Int] = [:]
+
+        for event in events {
+            if let id = event.musicItemID, let name = owner[id] {
+                counts[name, default: 0] += 1
+            }
+        }
+
+        return counts
+            .map { (name: $0.key, plays: $0.value) }
+            .sorted { $0.plays > $1.plays }
+    }
+
+    private var streaks: (current: Int, longest: Int) {
+        let cal = Calendar.current
+        let days = Set(allEvents.map { cal.startOfDay(for: $0.playedAt) })
+
+        guard !days.isEmpty else { return (0, 0) }
+
+        let sorted = days.sorted()
+        var longest = 1
+        var run = 1
+
+        for index in 1..<sorted.count {
+            if cal.date(byAdding: .day, value: 1, to: sorted[index - 1]) == sorted[index] {
+                run += 1
+                longest = max(longest, run)
+            } else {
+                run = 1
+            }
+        }
+
+        var current = 0
+        var day = cal.startOfDay(for: .now)
+
+        if !days.contains(day), let yesterday = cal.date(byAdding: .day, value: -1, to: day) {
+            day = yesterday
+        }
+
+        while days.contains(day) {
+            current += 1
+
+            guard let previous = cal.date(byAdding: .day, value: -1, to: day) else { break }
+            day = previous
+        }
+
+        return (current, longest)
+    }
+
+    private var weeklyHours: [WeekHours] {
+        let cal = Calendar.current
+
+        let grouped = Dictionary(grouping: allEvents) {
+            cal.dateInterval(of: .weekOfYear, for: $0.playedAt)?.start ?? $0.playedAt
+        }
+
+        let thisWeek = cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+
+        return (0..<8).reversed().compactMap { offset in
+            guard let week = cal.date(byAdding: .weekOfYear, value: -offset, to: thisWeek) else {
+                return nil
+            }
+
+            let seconds = grouped[week]?.reduce(0) { $0 + $1.effectiveListenSeconds } ?? 0
+            return WeekHours(weekStart: week, hours: seconds / 3600)
+        }
+    }
+    
+    private var streakCards: some View {
+        LazyVGrid(
+            columns: [GridItem(.flexible()), GridItem(.flexible())],
+            spacing: Theme.Spacing.s + 2
+        ) {
+            summaryCard("Current streak", "\(streaks.current) days", "flame.fill")
+            summaryCard("Longest streak", "\(streaks.longest) days", "trophy.fill")
+        }
+    }
+
+    private var weeklyChart: some View {
+        card(title: "Listening hours per week") {
+            Chart(weeklyHours) { item in
+                BarMark(
+                    x: .value("Week", item.weekStart, unit: .weekOfYear),
+                    y: .value("Hours", item.hours)
+                )
+                .foregroundStyle(Color.accentColor.gradient)
+            }
+            .frame(height: 160)
+        }
+    }
+
+    private var topPlaylistsSection: some View {
+        card(title: "Most played playlists") {
+            VStack(spacing: 0) {
+                ForEach(Array(topPlaylists.prefix(10).enumerated()), id: \.element.name) { index, playlist in
+                    row(
+                        rank: index + 1,
+                        title: playlist.name,
+                        subtitle: nil,
+                        trailing: "\(playlist.plays) plays"
+                    )
+                }
+            }
+        }
     }
 
     private var chartDays: Int { range.days ?? 30 }
@@ -122,8 +247,11 @@ struct InsightsView: View {
                         .padding(.top, 40)
                     } else {
                         summaryGrid
+                        streakCards
                         dailyChart
+                        weeklyChart
                         hourChart
+                        topPlaylistsSection
                         topArtistsSection
                         topSongsSection
                     }
