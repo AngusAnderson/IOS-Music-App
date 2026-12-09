@@ -9,22 +9,24 @@ struct PlaybackExtrasMenu: View {
 
     var body: some View {
         Menu {
-            Section("Play only") {
-                ForEach(QueueFilter.allCases.filter { $0 != .none }) { filter in
-                    Button {
-                        Task { await playback.setFilter(filter) }
-                    } label: {
-                        if playback.activeFilter == filter {
-                            Label(filter.title, systemImage: "checkmark")
-                        } else {
-                            Label(filter.title, systemImage: filter.systemImage)
+            if !playback.availableFilters.isEmpty || playback.activeFilter != .none {
+                Section("Play only") {
+                    ForEach(playback.availableFilters) { filter in
+                        Button {
+                            Task { await playback.setFilter(filter) }
+                        } label: {
+                            if playback.activeFilter == filter {
+                                Label(filter.title, systemImage: "checkmark")
+                            } else {
+                                Label(filter.title, systemImage: filter.systemImage)
+                            }
                         }
                     }
-                }
 
-                if playback.activeFilter != .none {
-                    Button("Restore full queue", systemImage: "arrow.uturn.backward") {
-                        Task { await playback.setFilter(.none) }
+                    if playback.activeFilter != .none {
+                        Button("Restore full queue", systemImage: "arrow.uturn.backward") {
+                            Task { await playback.setFilter(.none) }
+                        }
                     }
                 }
             }
@@ -47,7 +49,11 @@ struct PlaybackExtrasMenu: View {
                 }
             }
         } label: {
-            Image(systemName: timerActive ? "moon.zzz.fill" : "ellipsis.circle")
+            Image(systemName: timerActive ? "moon.zzz.fill" : "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 40, height: 40)
+                .background(.thinMaterial, in: Circle())
+                .contentShape(Circle())
         }
     }
 }

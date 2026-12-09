@@ -19,6 +19,7 @@ enum ShuffleStyle: String, CaseIterable, Identifiable {
 enum QueueFilter: String, CaseIterable, Identifiable {
     case none
     case artist
+    case album
     case folder
     case unplayed
     case often
@@ -29,6 +30,7 @@ enum QueueFilter: String, CaseIterable, Identifiable {
         switch self {
         case .none: return "Everything"
         case .artist: return "Only this artist"
+        case .album: return "Only this album"
         case .folder: return "Only this playlist"
         case .unplayed: return "Not played this week"
         case .often: return "Songs I play often"
@@ -39,6 +41,7 @@ enum QueueFilter: String, CaseIterable, Identifiable {
         switch self {
         case .none: return "line.3.horizontal.decrease"
         case .artist: return "person"
+        case .album: return "square.stack"
         case .folder: return "music.note.list"
         case .unplayed: return "clock.badge.questionmark"
         case .often: return "flame"

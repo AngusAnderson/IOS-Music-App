@@ -82,45 +82,212 @@ final class CarPlaySceneDelegate: UIResponder,
         nowPlaying.add(self)
         nowPlaying.isUpNextButtonEnabled = true
         nowPlaying.upNextTitle = "Queue"
-        updateNowPlayingButtons(artistOnly: playback.isArtistOnlyOn)
+        refreshNowPlayingButtons()
     }
 
-    private func updateNowPlayingButtons(artistOnly: Bool) {
-        let icon = UIImage(systemName: artistOnly ? "person.fill" : "person")
-            ?? UIImage()
+    private func refreshNowPlayingButtons() {
+        var buttons: [CPNowPlayingButton] = []
 
-        let artistButton = CPNowPlayingImageButton(image: icon) { _ in
+        buttons.append(
+            CPNowPlayingShuffleButton { _ in
+                Task { @MainActor in
+                    PlaybackService.shared.toggleShuffle()
+                }
+            }
+        )
+
+        buttons.append(
+            CPNowPlayingRepeatButton { _ in
+                Task { @MainActor in
+                    PlaybackService.shared.cycleRepeat()
+                }
+            }
+        )
+
+        let quick = playback.quickFilter
+
+        if quick != .none {
+            let isOn = playback.activeFilter == quick
+
+            let symbol: String
+            switch quick {
+            case .album: symbol = isOn ? "square.stack.fill" : "square.stack"
+            default: symbol = isOn ? "person.fill" : "person"
+            }
+
+            buttons.append(
+                CPNowPlayingImageButton(
+                    image: UIImage(systemName: symbol) ?? UIImage()
+                ) { _ in
+                    Task { @MainActor in
+                        let filter = PlaybackService.shared.quickFilter
+
+                        if filter != .none {
+                            await PlaybackService.shared.setFilter(filter)
+                        }
+                    }
+                }
+            )
+        }
+
+        let timerOn = playback.sleepTimerEndsAt != nil || playback.sleepAtEndOfSong
+
+        buttons.append(
+            CPNowPlayingImageButton(
+                image: UIImage(systemName: timerOn ? "moon.zzz.fill" : "ellipsis")
+                    ?? UIImage()
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.showMoreMenu()
+                }
+            }
+        )
+
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons(buttons)
+    }
+
+    private func showMoreMenu() {
+        var sections: [CPListSection] = []
+
+        var filterItems: [CPListItem] = playback.availableFilters.map { filter in
+            let item = CPListItem(
+                text: filter.title,
+                detailText: playback.activeFilter == filter ? "On" : nil,
+                image: UIImage(systemName: filter.systemImage)
+            )
+
+            item.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    await PlaybackService.shared.setFilter(filter)
+                    self?.interfaceController?.popTemplate(
+                        animated: true,
+                        completion: nil
+                    )
+                    completion()
+                }
+            }
+
+            return item
+        }
+
+        if playback.activeFilter != .none {
+            let restore = CPListItem(
+                text: "Restore full queue",
+                detailText: nil,
+                image: UIImage(systemName: "arrow.uturn.backward")
+            )
+
+            restore.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    await PlaybackService.shared.setFilter(.none)
+                    self?.interfaceController?.popTemplate(
+                        animated: true,
+                        completion: nil
+                    )
+                    completion()
+                }
+            }
+
+            filterItems.append(restore)
+        }
+
+        sections.append(
+            CPListSection(
+                items: filterItems,
+                header: "Play only",
+                sectionIndexTitle: nil
+            )
+        )
+
+        var timerItems: [CPListItem] = [15, 30, 45, 60].map { minutes in
+            let item = CPListItem(
+                text: "\(minutes) minutes",
+                detailText: nil,
+                image: UIImage(systemName: "moon.zzz")
+            )
+
+            item.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    PlaybackService.shared.startSleepTimer(minutes: minutes)
+                    self?.interfaceController?.popTemplate(
+                        animated: true,
+                        completion: nil
+                    )
+                    completion()
+                }
+            }
+
+            return item
+        }
+
+        let endOfSong = CPListItem(
+            text: "End of this song",
+            detailText: nil,
+            image: UIImage(systemName: "music.note")
+        )
+
+        endOfSong.handler = { [weak self] _, completion in
             Task { @MainActor in
-                await PlaybackService.shared.toggleArtistOnly()
+                PlaybackService.shared.sleepAfterCurrentSong()
+                self?.interfaceController?.popTemplate(
+                    animated: true,
+                    completion: nil
+                )
+                completion()
             }
         }
 
-        let shuffleButton = CPNowPlayingShuffleButton { _ in
-            Task { @MainActor in
-                PlaybackService.shared.toggleShuffle()
+        timerItems.append(endOfSong)
+
+        if playback.sleepTimerEndsAt != nil || playback.sleepAtEndOfSong {
+            let cancel = CPListItem(
+                text: "Cancel sleep timer",
+                detailText: nil,
+                image: UIImage(systemName: "xmark")
+            )
+
+            cancel.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    PlaybackService.shared.cancelSleepTimer()
+                    self?.interfaceController?.popTemplate(
+                        animated: true,
+                        completion: nil
+                    )
+                    completion()
+                }
             }
+
+            timerItems.append(cancel)
         }
 
-        let repeatButton = CPNowPlayingRepeatButton { _ in
-            Task { @MainActor in
-                PlaybackService.shared.cycleRepeat()
-            }
-        }
+        sections.append(
+            CPListSection(
+                items: timerItems,
+                header: "Sleep timer",
+                sectionIndexTitle: nil
+            )
+        )
 
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons(
-            [shuffleButton, repeatButton, artistButton]
+        interfaceController?.pushTemplate(
+            CPListTemplate(title: "More", sections: sections),
+            animated: true,
+            completion: nil
         )
     }
-
     private func bindUpdates() {
         cancellables.removeAll()
 
-        playback.$isArtistOnlyOn
-            .dropFirst()
-            .sink { [weak self] isOn in
-                self?.updateNowPlayingButtons(artistOnly: isOn)
-            }
-            .store(in: &cancellables)
+        Publishers.Merge4(
+            playback.$activeFilter.map { _ in () },
+            playback.$sleepTimerEndsAt.map { _ in () },
+            playback.$sleepAtEndOfSong.map { _ in () },
+            playback.$activePlaylistName.map { _ in () }
+        )
+        .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.refreshNowPlayingButtons()
+        }
+        .store(in: &cancellables)
 
         playback.player.queue.objectWillChange
             .debounce(for: .milliseconds(600), scheduler: DispatchQueue.main)
@@ -173,12 +340,11 @@ final class CarPlaySceneDelegate: UIResponder,
     // MARK: - Data
 
     private func fetchRoots() -> [PlaylistNode] {
-        let descriptor = FetchDescriptor<PlaylistNode>(
-            predicate: #Predicate { $0.parent == nil },
-            sortBy: [SortDescriptor(\.sortIndex)]
-        )
+        let all = (try? context.fetch(FetchDescriptor<PlaylistNode>())) ?? []
 
-        return (try? context.fetch(descriptor)) ?? []
+        return all
+            .filter { $0.parent == nil }
+            .sorted { $0.sortIndex < $1.sortIndex }
     }
 
     private func fetchPinned() -> [PlaylistNode] {
@@ -195,18 +361,6 @@ final class CarPlaySceneDelegate: UIResponder,
 
     private func reloadBrowse() {
         var sections: [CPListSection] = []
-        
-        let recent = recentTracks(limit: CPMaximumNumberOfGridImages)
-
-        if !recent.isEmpty {
-            sections.append(
-                CPListSection(
-                    items: [recentRow(recent)],
-                    header: "Recently Played",
-                    sectionIndexTitle: nil
-                )
-            )
-        }
 
         let pinned = fetchPinned()
         let roots = fetchRoots()
@@ -216,6 +370,21 @@ final class CarPlaySceneDelegate: UIResponder,
                 CPListSection(
                     items: [imageRow(nodes: pinned)],
                     header: "Pinned",
+                    sectionIndexTitle: nil
+                )
+            )
+        }
+
+        let recent = recentRoots(
+            limit: 4,
+            excluding: Set(pinned.map(\.id))
+        )
+
+        if !recent.isEmpty {
+            sections.append(
+                CPListSection(
+                    items: [imageRow(nodes: recent)],
+                    header: "Recently Played",
                     sectionIndexTitle: nil
                 )
             )
@@ -628,78 +797,57 @@ final class CarPlaySceneDelegate: UIResponder,
         )
     }
     
-    private func recentTracks(limit: Int) -> [PlaylistTrack] {
+    private func rootNode(of node: PlaylistNode) -> PlaylistNode {
+        var current = node
+        var seen = Set<UUID>([node.id])
+
+        while let parent = current.parent, seen.insert(parent.id).inserted {
+            current = parent
+        }
+
+        return current
+    }
+
+    private func recentRoots(
+        limit: Int,
+        excluding excluded: Set<UUID>
+    ) -> [PlaylistNode] {
         var descriptor = FetchDescriptor<PlayEvent>(
             sortBy: [SortDescriptor(\.playedAt, order: .reverse)]
         )
-        descriptor.fetchLimit = 60
+        descriptor.fetchLimit = 100
 
         let events = (try? context.fetch(descriptor)) ?? []
 
-        var seen = Set<String>()
-        var result: [PlaylistTrack] = []
+        var seenSongs = Set<String>()
+        var seenRoots = Set<UUID>()
+        var result: [PlaylistNode] = []
 
         for event in events {
             let key = "\(event.title)|\(event.artistName)"
 
             guard
-                seen.insert(key).inserted,
+                seenSongs.insert(key).inserted,
                 let track = localTrack(for: event, in: context),
-                track.playlist != nil
+                let playlist = track.playlist
             else {
                 continue
             }
 
-            result.append(track)
+            let root = rootNode(of: playlist)
+
+            guard
+                !excluded.contains(root.id),
+                seenRoots.insert(root.id).inserted
+            else {
+                continue
+            }
+
+            result.append(root)
 
             if result.count == limit { break }
         }
 
         return result
-    }
-
-    private func recentRow(_ tracks: [PlaylistTrack]) -> CPListImageRowItem {
-        let limited = Array(tracks.prefix(CPMaximumNumberOfGridImages))
-
-        let elements = limited.map { track -> CPListImageRowItemRowElement in
-            let artwork = ArtworkCache.shared.artwork(for: track)
-            let cached = artwork.flatMap {
-                CarPlayArtworkLoader.shared.cachedImage(for: $0)
-            }
-
-            if let artwork, cached == nil {
-                Task { @MainActor in
-                    if await CarPlayArtworkLoader.shared.image(for: artwork) != nil {
-                        scheduleBrowseReload()
-                    }
-                }
-            }
-
-            return CPListImageRowItemRowElement(
-                image: cached ?? placeholder(symbol: "music.note"),
-                title: track.title,
-                subtitle: track.artistName
-            )
-        }
-
-        let row = CPListImageRowItem(
-            text: nil,
-            elements: elements,
-            allowsMultipleLines: true
-        )
-
-        row.listImageRowHandler = { [weak self] _, index, completion in
-            Task { @MainActor in
-                if let self,
-                   index < limited.count,
-                   let node = limited[index].playlist {
-                    await self.start(node, shuffled: false, startingAt: limited[index])
-                }
-
-                completion()
-            }
-        }
-
-        return row
     }
 }

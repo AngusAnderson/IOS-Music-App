@@ -55,6 +55,18 @@ enum DuplicateFinder {
     }
 }
 
+enum DismissedDuplicates {
+    private static let key = "dismissedDuplicates"
+
+    static func load() -> [String: Int] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+    }
+
+    static func save(_ value: [String: Int]) {
+        UserDefaults.standard.set(value, forKey: key)
+    }
+}
+
 struct DuplicatesView: View {
     @Environment(\.modelContext) private var context
 
@@ -65,18 +77,32 @@ struct DuplicatesView: View {
     @State private var showingMovePicker = false
     @State private var undoLabel: String?
     @State private var undoAction: (() -> Void)?
+    @State private var dismissed = DismissedDuplicates.load()
+    @State private var showDismissed = false
 
-    private var groups: [DuplicateGroup] {
+    private var allGroups: [DuplicateGroup] {
         DuplicateFinder.groups(from: allTracks)
+    }
+
+    private var visibleGroups: [DuplicateGroup] {
+        allGroups.filter { showDismissed || !isDismissed($0) }
+    }
+
+    private var dismissedCount: Int {
+        allGroups.filter { isDismissed($0) }.count
     }
 
     var body: some View {
         Group {
-            if groups.isEmpty {
+            if visibleGroups.isEmpty {
                 ContentUnavailableView(
                     "No Duplicates",
                     systemImage: "checkmark.circle",
-                    description: Text("Every song appears only once.")
+                    description: Text(
+                        dismissedCount > 0
+                            ? "\(dismissedCount) dismissed. Use the menu to show them."
+                            : "Every song appears only once."
+                    )
                 )
             } else {
                 list
@@ -97,10 +123,16 @@ struct DuplicatesView: View {
                     Button("Clear selection") {
                         selection.removeAll()
                     }
+
+                    Divider()
+
+                    Toggle(
+                        "Show dismissed (\(dismissedCount))",
+                        isOn: $showDismissed
+                    )
                 } label: {
                     Image(systemName: "checklist")
                 }
-                .disabled(groups.isEmpty)
             }
         }
         .safeAreaInset(edge: .bottom) { bottomBar }
@@ -111,17 +143,43 @@ struct DuplicatesView: View {
 
     private var list: some View {
         List(selection: $selection) {
-            ForEach(groups) { group in
+            ForEach(visibleGroups) { group in
                 Section {
                     ForEach(group.tracks) { track in
                         row(track).tag(track.id)
                     }
                 } header: {
-                    Text("\(group.title) · \(group.artist)")
+                    groupHeader(group)
                 }
             }
         }
         .environment(\.editMode, .constant(.active))
+    }
+
+    private func groupHeader(_ group: DuplicateGroup) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(group.title) · \(group.artist)")
+
+                if isDismissed(group) {
+                    Text("Dismissed")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            Button(isDismissed(group) ? "Restore" : "Not a duplicate") {
+                if isDismissed(group) {
+                    restore(group)
+                } else {
+                    dismiss(group)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .textCase(nil)
+        }
     }
 
     private func row(_ track: PlaylistTrack) -> some View {
@@ -219,12 +277,35 @@ struct DuplicatesView: View {
         }
     }
 
+    // MARK: - Dismissing
+
+    private func isDismissed(_ group: DuplicateGroup) -> Bool {
+        (dismissed[group.id] ?? -1) >= group.tracks.count
+    }
+
+    private func dismiss(_ group: DuplicateGroup) {
+        dismissed[group.id] = group.tracks.count
+        DismissedDuplicates.save(dismissed)
+
+        selection.subtract(group.tracks.map(\.id))
+        Haptics.queued()
+
+        registerUndo(label: "Marked “\(group.title)” as not a duplicate") {
+            restore(group)
+        }
+    }
+
+    private func restore(_ group: DuplicateGroup) {
+        dismissed[group.id] = nil
+        DismissedDuplicates.save(dismissed)
+    }
+
     // MARK: - Selection helpers
 
     private func selectSamePlaylistRepeats() {
         var ids = Set<UUID>()
 
-        for group in groups {
+        for group in visibleGroups where !isDismissed(group) {
             var seen = Set<UUID>()
 
             for track in group.tracks {
@@ -242,7 +323,7 @@ struct DuplicatesView: View {
     private func selectExtraCopies() {
         var ids = Set<UUID>()
 
-        for group in groups {
+        for group in visibleGroups where !isDismissed(group) {
             for track in group.tracks.dropFirst() {
                 ids.insert(track.id)
             }
@@ -256,8 +337,7 @@ struct DuplicatesView: View {
     private func deleteSelected() {
         var victims = allTracks.filter { selection.contains($0.id) }
 
-        // Never delete the last remaining copy of a song.
-        for group in groups {
+        for group in allGroups {
             let chosen = group.tracks.filter { selection.contains($0.id) }
 
             if chosen.count == group.tracks.count, let keep = chosen.first {

@@ -94,6 +94,44 @@ final class PlaybackService: ObservableObject {
 
     private var pendingInserts = 0
     private var cancellables = Set<AnyCancellable>()
+    
+    var availableFilters: [QueueFilter] {
+        var result: [QueueFilter] = []
+
+        if Set(playlistSongs.map(\.artistName)).count > 1 {
+            result.append(.artist)
+        }
+
+        let albumKeys = Set(
+            playlistSongs.compactMap { song in
+                song.albumTitle.map { "\(song.artistName)|\($0)" }
+            }
+        )
+
+        if currentSong?.albumTitle != nil, albumKeys.count > 1 {
+            result.append(.album)
+        }
+
+        if Set(resolvedPairs.compactMap { $0.track.playlist?.id }).count > 1 {
+            result.append(.folder)
+        }
+
+        result.append(.unplayed)
+        result.append(.often)
+
+        return result
+    }
+    
+    var quickFilter: QueueFilter {
+        if activeFilter != .none { return activeFilter }
+
+        let available = availableFilters
+
+        if available.contains(.artist) { return .artist }
+        if available.contains(.album) { return .album }
+
+        return .none
+    }
 
     let player = ApplicationMusicPlayer.shared
 
@@ -458,6 +496,17 @@ final class PlaybackService: ObservableObject {
                 }
                 .map(\.song)
             message = "Songs you play often"
+            
+        case .album:
+            guard let album = current.albumTitle else {
+                showToast("No album info for this song")
+                return
+            }
+
+            songs = playlistSongs.filter {
+                $0.albumTitle == album && $0.artistName == current.artistName
+            }
+            message = "Only \(album)"
         }
 
         guard songs.count > 1 || target == .none else {

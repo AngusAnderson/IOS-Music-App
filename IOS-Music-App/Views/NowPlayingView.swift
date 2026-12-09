@@ -25,6 +25,14 @@ struct NowPlayingView: View {
 
         return nil
     }
+    
+    private var filterCaption: String? {
+        if let artist = playback.artistOnlyName {
+            return "Only \(artist)"
+        }
+
+        return playback.activeFilter == .none ? nil : playback.activeFilter.title
+    }
 
     var body: some View {
         VStack(spacing: Theme.Spacing.l) {
@@ -104,8 +112,8 @@ struct NowPlayingView: View {
                         .lineLimit(1)
                 }
                 .overlay(alignment: .bottom) {
-                    if let artist = playback.artistOnlyName {
-                        Text("Only \(artist)")
+                    if let caption = filterCaption {
+                        Text(caption)
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(Theme.accent)
                             .lineLimit(1)
@@ -114,12 +122,13 @@ struct NowPlayingView: View {
                             .transition(.opacity)
                     }
                 }
-                .animation(.easeInOut(duration: 0.25), value: playback.artistOnlyName)
+                .animation(.easeInOut(duration: 0.25), value: filterCaption)
             }
 
             Spacer()
 
-            Color.clear.frame(width: 40, height: 40)
+            PlaybackExtrasMenu()
+                .frame(width: 40, height: 40)
         }
         .padding(.top, Theme.Spacing.l)
     }
@@ -225,20 +234,23 @@ struct NowPlayingView: View {
 
             Spacer()
 
-            GlassIconButton(
-                systemName: "music.mic",
-                label: playback.isArtistOnlyOn
-                    ? "Artist only on"
-                    : "Play only this artist",
-                size: 48
-            ) {
-                Task { await playback.toggleArtistOnly() }
-            }
-            .opacity(playback.isArtistOnlyOn ? 1 : 0.45)
-            .overlay(alignment: .bottom) { activeDot(playback.isArtistOnlyOn) }
-            .disabled(playback.isLoading)
+            if playback.quickFilter != .none {
+                let filter = playback.quickFilter
+                let isOn = playback.activeFilter == filter
 
-            Spacer()
+                GlassIconButton(
+                    systemName: filter == .artist ? "music.mic" : filter.systemImage,
+                    label: isOn ? "\(filter.title) on" : filter.title,
+                    size: 48
+                ) {
+                    Task { await playback.setFilter(filter) }
+                }
+                .opacity(isOn ? 1 : 0.45)
+                .overlay(alignment: .bottom) { activeDot(isOn) }
+                .disabled(playback.isLoading)
+
+                Spacer()
+            }
 
             GlassIconButton(
                 systemName: playback.repeatSetting.systemImage,
