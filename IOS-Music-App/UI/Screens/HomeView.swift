@@ -108,6 +108,13 @@ struct HomeView: View {
             }
             .background { AppBackground() }
             .navigationTitle(greeting)
+            .navigationTitle(greeting)
+            .navigationDestination(for: PlaylistNode.self) { node in
+                PlaylistDetailView(node: node)
+            }
+            .sheet(isPresented: $showingPinSheet) {
+                PinPlaylistsSheet()
+            }
             .sheet(isPresented: $showingPinSheet) {
                 PinPlaylistsSheet()
             }
@@ -174,9 +181,7 @@ struct HomeView: View {
                     spacing: Theme.Spacing.s + 4
                 ) {
                     ForEach(pinned) { node in
-                        NavigationLink {
-                            PlaylistDetailView(node: node)
-                        } label: {
+                        NavigationLink(value: node) {
                             PinnedCard(node: node)
                         }
                         .buttonStyle(.plain)
